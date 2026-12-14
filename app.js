@@ -1,0 +1,1059 @@
+/* Consulta Kine — datos cifrados en el equipo.
+   Todo corre en el navegador. Opcional: sincronización entre equipos vía Supabase, solo con el sobre cifrado. */
+'use strict';
+
+/* ---------- utilidades ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const enc = new TextEncoder(), dec = new TextDecoder();
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const nowISO = () => new Date().toISOString();
+const pad = n => String(n).padStart(2, '0');
+const todayISO = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nl = v => esc(v).replace(/\n/g, '<br>');
+const r1 = n => (n == null || isNaN(n)) ? null : Math.round(n * 10) / 10;
+const dObj = iso => new Date(iso + 'T12:00:00');
+const fFecha = iso => iso ? dObj(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const fFechaLarga = iso => iso ? dObj(iso).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
+const fStamp = iso => new Date(iso).toLocaleString('es-CL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const addDays = (iso, n) => { const d = dObj(iso); d.setDate(d.getDate() + n); return todayISO(d); };
+const edad = nac => { if (!nac) return null; const n = dObj(nac), h = new Date(); let e = h.getFullYear() - n.getFullYear(); if (h < new Date(h.getFullYear(), n.getMonth(), n.getDate())) e--; return e; };
+const iniciales = nombre => (nombre || '').split(/\s+/).filter(Boolean).slice(0, 3).map(w => w[0].toUpperCase()).join('');
+function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+/* ---------- almacenamiento local (IndexedDB) ---------- */
+const idb = {
+  db: null,
+  open() { return new Promise((res, rej) => { const r = indexedDB.open('consulta-kine', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { this.db = r.result; res(); }; r.onerror = () => rej(r.error); }); },
+  get(k) { return new Promise((res, rej) => { const q = this.db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
+  set(k, v) { return new Promise((res, rej) => { const t = this.db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+};
+
+/* ---------- cifrado (AES-GCM 256, clave derivada con PBKDF2) ---------- */
+let KEY = null, SALT = null, S = null, DIR = null;
+const ITER = 600000;
+async function deriveKey(pass, salt, iter = ITER) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function sellar() {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, KEY, enc.encode(JSON.stringify(S))));
+  return { app: 'consulta-kine', v: 1, iter: ITER, salt: b64(SALT), iv: b64(iv), ct: b64(ct), guardado: nowISO() };
+}
+async function abrirSobre(sobre, pass) {
+  const salt = unb64(sobre.salt);
+  // Se prueban las iteraciones declaradas y, por si acaso, la otra versión.
+  const intentos = [...new Set([sobre.iter || 310000, ITER, 310000])];
+  for (const it of intentos) {
+    try {
+      const k = await deriveKey(pass, salt, it);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(sobre.iv) }, k, unb64(sobre.ct));
+      // La clave que se usa para guardar siempre corresponde a ITER, que es lo que dice el sobre nuevo.
+      const key = it === ITER ? k : await deriveKey(pass, salt, ITER);
+      return { key, salt, data: JSON.parse(dec.decode(pt)) };
+    } catch (e) { /* probar la siguiente */ }
+  }
+  throw new Error('clave');
+}
+
+/* ---------- guardado y respaldo automático ---------- */
+let saveTimer = null;
+function save() { clearTimeout(saveTimer); setSaved('guardando'); saveTimer = setTimeout(guardarYa, 500); }
+async function guardarYa() { saveTimer = null; await guardarLocal(); if (NUBE_RENDER_PEND && !$('.modal-bg')) { NUBE_RENDER_PEND = false; render(); } programarNube(); }
+async function guardarLocal() {
+  if (!KEY) return;
+  const sobre = await sellar();
+  await idb.set('vault', sobre);
+  let respaldo = false;
+  try {
+    if (DIR && (await DIR.queryPermission({ mode: 'readwrite' })) === 'granted') {
+      await escribirArchivo(DIR, 'consulta-kine.kine', JSON.stringify(sobre));
+      const sub = await DIR.getDirectoryHandle('respaldos-diarios', { create: true });
+      await escribirArchivo(sub, `respaldo-${todayISO()}.kine`, JSON.stringify(sobre));
+      respaldo = true;
+    }
+  } catch (e) { console.warn('respaldo', e); }
+  S.meta.ultimoGuardado = sobre.guardado;
+  setSaved(respaldo ? 'respaldo' : 'local');
+}
+async function escribirArchivo(dir, nombre, texto) { const fh = await dir.getFileHandle(nombre, { create: true }); const w = await fh.createWritable(); await w.write(texto); await w.close(); }
+function setSaved(estado) {
+  const el = $('#saved'); if (!el) return;
+  el.dataset.s = estado;
+  el.textContent = { guardando: 'Guardando…', local: 'Guardado en este equipo', respaldo: 'Guardado y respaldado' }[estado];
+}
+
+/* ---------- modelo de datos ---------- */
+function estadoVacio(nombre) {
+  return { meta: { version: 1, creado: nowISO() }, config: { nombre: nombre || '', titulo: 'Kinesiólogo', registro: '', telefono: '', email: '', ciudad: '' }, pacientes: [], sesiones: [], escalas: [], citas: [] };
+}
+function nuevoPaciente() {
+  return {
+    id: uid(), creado: nowISO(), estado: 'activo', demo: false,
+    datos: { nombre: '', rut: '', nacimiento: '', sexo: '', telefono: '', direccion: '', comuna: '', prevision: '', ocupacion: '', contacto: '' },
+    derivacion: { medico: '', especialidad: '', fecha: '', diagnostico: '', indicacion: '' },
+    antecedentes: { morbidos: '', quirurgicos: '', otros: '' },
+    farmacos: { texto: '' },
+    banderas: { presentes: 'no', texto: '' },
+    evaluacion: { fecha: '', area: '', motivo: '', inicio: '', eva: '', hallazgos: '', funcion: '' },
+    cif: { estructura: '', actividad: '', participacion: '', contexto: '', prosa: '' },
+    objetivos: [],
+    plan: { frecuencia: '', intensidad: '', tiempo: '', tipo: '', domicilio: '' },
+    alta: { fecha: '', motivo: '', estado: '' },
+    historial: [],
+  };
+}
+const autor = () => S.config.nombre || 'Profesional';
+/* Nada se borra: cada cambio guarda la versión anterior con fecha y autor. */
+function registrar(obj, seccion, antes, accion = 'corrección') { (obj.historial ||= []).push({ fecha: nowISO(), autor: autor(), seccion, accion, antes }); }
+const pac = id => S.pacientes.find(p => p.id === id);
+const sesionesDe = id => S.sesiones.filter(s => s.pacienteId === id).sort((a, b) => (a.fecha + (a.hora || '')).localeCompare(b.fecha + (b.hora || '')));
+const escalasDe = id => S.escalas.filter(e => e.pacienteId === id && !e.anulada).sort((a, b) => a.fecha.localeCompare(b.fecha));
+const citasDe = id => S.citas.filter(c => c.pacienteId === id);
+
+/* ---------- escalas ----------
+   La app NO reproduce el texto de los cuestionarios con derechos de autor:
+   el paciente responde el formulario oficial y aquí se anota el puntaje de cada ítem. */
+const AREAS = ['', 'Cuello', 'Hombro', 'Codo', 'Muñeca y mano', 'Columna dorsal', 'Columna lumbar', 'Cadera', 'Rodilla', 'Tobillo y pie', 'Otra'];
+const SUGERIDAS = { 'Cuello': ['ndi'], 'Hombro': ['spadi', 'quickdash'], 'Codo': ['quickdash'], 'Muñeca y mano': ['quickdash'], 'Columna lumbar': ['odi'], 'Cadera': ['hoos'], 'Rodilla': ['koos'] };
+const GENERALES = ['eva', 'psfs', 'pcs', 'groc'];
+const items = (pref, n, min, max, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: `${pref}${i + 1}`, label: `${pref}${i + 1}`, min, max, ...extra }));
+const vals = (r, ids) => ids.map(id => r[id]).filter(v => v !== '' && v != null && v !== 'na').map(Number);
+const sum = a => a.reduce((x, y) => x + y, 0);
+function pctSecciones(r, defs, max) { const v = vals(r, defs.map(d => d.id)); if (!v.length) return null; return { principal: r1(sum(v) / (max * v.length) * 100), faltan: defs.length - v.length }; }
+function subescalasKH(r, subs) {
+  const out = {}; let faltan = 0;
+  for (const [nombre, pref, n, minimo] of subs) { const v = vals(r, Array.from({ length: n }, (_, i) => `${pref}${i + 1}`)); faltan += n - v.length; out[nombre] = v.length >= minimo ? r1(100 - (sum(v) / v.length) * 100 / 4) : null; }
+  const incompletas = Object.entries(out).filter(([, v]) => v == null).map(([k]) => k);
+  return { principal: out['Dolor'], detalle: out, faltan, aviso: incompletas.length ? `Sin puntaje (faltan ítems): ${incompletas.join(', ')}.` : '' };
+}
+// Mínimo de ítems respondidos por subescala: KOOS User's Guide 2012 (koos.nu). HOOS: sin regla verificada, se exige la subescala completa.
+const KOOS_SUBS = [['Síntomas', 'S', 7, 4], ['Dolor', 'P', 9, 5], ['AVD', 'A', 17, 9], ['Deporte/recreación', 'SP', 5, 3], ['Calidad de vida', 'Q', 4, 2]];
+const HOOS_SUBS = [['Síntomas', 'S', 5, 5], ['Dolor', 'P', 10, 10], ['AVD', 'A', 17, 17], ['Deporte/recreación', 'SP', 4, 4], ['Calidad de vida', 'Q', 4, 4]];
+const subItems = subs => subs.flatMap(([nombre, pref, n, _m]) => items(pref, n, 0, 4, { grupo: nombre }));
+
+const NDI_SEC = ['Intensidad del dolor', 'Cuidado personal', 'Levantar peso', 'Lectura', 'Dolor de cabeza', 'Concentración', 'Trabajo', 'Conducir', 'Dormir', 'Actividades recreativas'];
+const ODI_SEC = ['Intensidad del dolor', 'Cuidado personal', 'Levantar peso', 'Caminar', 'Estar sentado', 'Estar de pie', 'Dormir', 'Vida sexual', 'Vida social', 'Viajar'];
+const SPADI_DOL = ['Dolor en su peor momento', 'Acostado sobre el lado afectado', 'Alcanzar algo en un estante alto', 'Tocarse la nuca', 'Empujar con el brazo afectado'];
+const SPADI_DIS = ['Lavarse el pelo', 'Lavarse la espalda', 'Ponerse camiseta o polerón', 'Ponerse camisa abotonada', 'Ponerse pantalones', 'Poner algo en un estante alto', 'Cargar algo pesado (≈4,5 kg)', 'Sacar algo del bolsillo trasero'];
+
+const SCALES = {
+  eva: {
+    nombre: 'EVA / ENA — intensidad del dolor', corto: 'EVA', mejor: 'baja', unidad: '/10', max: 10,
+    ayuda: '0 = sin dolor · 10 = el peor dolor imaginable.',
+    fuente: 'Escala numérica de dolor 0–10, de uso libre. Hawker GA et al. Arthritis Care Res 2011;63(S11):S240-52.',
+    items: [{ id: 'v', label: 'Dolor', min: 0, max: 10 }],
+    calc: r => { const v = vals(r, ['v']); return v.length ? { principal: v[0] } : null; },
+  },
+  psfs: {
+    nombre: 'PSFS — Escala funcional específica del paciente', corto: 'PSFS', mejor: 'alta', unidad: '/10', max: 10, tipo: 'psfs',
+    ayuda: 'El paciente nombra hasta 5 actividades que le cuesta hacer y puntúa cada una: 0 = incapaz de hacerla · 10 = la hace como antes del problema. Puntaje = promedio. Repite las mismas actividades en cada control.',
+    fuente: 'Stratford P et al. Physiother Can 1995;47(4):258-63. De uso libre.',
+    calc: r => { const v = (r.act || []).filter(a => a.v !== '' && a.v != null).map(a => +a.v); return v.length ? { principal: r1(sum(v) / v.length) } : null; },
+  },
+  groc: {
+    nombre: 'GROC — Cambio global percibido', corto: 'GROC', mejor: 'alta', unidad: '', max: 7, min: -7, soloControl: true,
+    ayuda: 'Se pregunta en los controles y al alta: ¿cómo está hoy comparado con el inicio del tratamiento? −7 = muchísimo peor · 0 = igual · +7 = muchísimo mejor.',
+    fuente: 'Jaeschke R, Singer J, Guyatt GH. Control Clin Trials 1989;10(4):407-15. Kamper SJ et al. J Man Manip Ther 2009;17(3):163-70.',
+    items: [{ id: 'v', label: 'Cambio', min: -7, max: 7 }],
+    calc: r => { const v = vals(r, ['v']); return v.length ? { principal: v[0] } : null; },
+  },
+  pcs: {
+    nombre: 'PCS — Escala de catastrofización del dolor', corto: 'PCS', mejor: 'baja', unidad: '/52', max: 52,
+    ayuda: '13 ítems de 0 (nada) a 4 (todo el tiempo). Total 0–52. Subescalas: rumiación (8–11), magnificación (6, 7, 13), desesperanza (1–5, 12).',
+    fuente: 'Sullivan MJL, Bishop SR, Pivik J. Psychol Assess 1995;7(4):524-32. Versión española: García Campayo J et al. Med Clin (Barc) 2008;131(13):487-92. Licencia vía Mapi Research Trust (ePROVIDE): usa el formulario oficial.',
+    items: items('Ítem ', 13, 0, 4),
+    calc: r => {
+      const g = ids => vals(r, ids.map(i => `Ítem ${i}`)); const all = g([...Array(13)].map((_, i) => i + 1));
+      if (!all.length) return null;
+      if (all.length < 13) return { principal: null, aviso: `Faltan ${13 - all.length} ítem(s): la PCS se calcula con los 13 respondidos.` };
+      return { principal: sum(all), detalle: { 'Rumiación': sum(g([8, 9, 10, 11])), 'Magnificación': sum(g([6, 7, 13])), 'Desesperanza': sum(g([1, 2, 3, 4, 5, 12])) } };
+    },
+  },
+  ndi: {
+    nombre: 'NDI — Índice de discapacidad cervical', corto: 'NDI', mejor: 'baja', unidad: '%', max: 100, area: 'Cuello',
+    ayuda: '10 secciones de 0 a 5. Resultado en % = suma ÷ (5 × secciones respondidas) × 100.',
+    fuente: 'Vernon H, Mior S. J Manipulative Physiol Ther 1991;14(7):409-15. Versión española: Andrade Ortega JA et al. Spine 2010;35(4):E114-8. Usa el formulario oficial.',
+    items: NDI_SEC.map((l, i) => ({ id: `s${i + 1}`, label: l, min: 0, max: 5 })),
+    calc: r => pctSecciones(r, SCALES.ndi.items, 5),
+  },
+  odi: {
+    nombre: 'ODI — Índice de discapacidad de Oswestry', corto: 'ODI', mejor: 'baja', unidad: '%', max: 100, area: 'Columna lumbar',
+    ayuda: '10 secciones de 0 a 5. Resultado en % = suma ÷ (5 × secciones respondidas) × 100.',
+    fuente: 'Fairbank JCT, Pynsent PB. Spine 2000;25(22):2940-52. Licencia gratuita para uso clínico vía Mapi Research Trust (ePROVIDE).',
+    items: ODI_SEC.map((l, i) => ({ id: `s${i + 1}`, label: l, min: 0, max: 5 })),
+    calc: r => pctSecciones(r, SCALES.odi.items, 5),
+  },
+  spadi: {
+    nombre: 'SPADI — Índice de dolor y discapacidad del hombro', corto: 'SPADI', mejor: 'baja', unidad: '%', max: 100, area: 'Hombro',
+    ayuda: '13 ítems de 0 a 10 (5 de dolor, 8 de discapacidad). Los ítems "no aplica" no cuentan. Cada subescala y el total en %.',
+    fuente: 'Roach KE et al. Arthritis Care Res 1991;4(4):143-9. Versión española: Membrilla-Mesa MD et al. Health Qual Life Outcomes 2015 (doi:10.1186/s12955-015-0397-z).',
+    items: [...SPADI_DOL.map((l, i) => ({ id: `d${i + 1}`, label: l, min: 0, max: 10, grupo: 'Dolor' })), ...SPADI_DIS.map((l, i) => ({ id: `f${i + 1}`, label: l, min: 0, max: 10, grupo: 'Discapacidad', na: true }))],
+    calc: r => {
+      const d = vals(r, SPADI_DOL.map((_, i) => `d${i + 1}`)), f = vals(r, SPADI_DIS.map((_, i) => `f${i + 1}`));
+      if (!d.length && !f.length) return null;
+      const sinResp = SCALES.spadi.items.filter(it => r[it.id] === '' || r[it.id] == null).length;
+      if (sinResp) return { principal: null, aviso: `Faltan ${sinResp} ítem(s) por marcar (usa N/A si no aplica).` };
+      const p = a => a.length ? r1(sum(a) / (10 * a.length) * 100) : null;
+      return { principal: p([...d, ...f]), detalle: { 'Dolor': p(d), 'Discapacidad': p(f) } };
+    },
+  },
+  quickdash: {
+    nombre: 'QuickDASH — Extremidad superior', corto: 'QuickDASH', mejor: 'baja', unidad: '/100', max: 100, area: 'Hombro, codo, muñeca y mano',
+    ayuda: '11 ítems de 1 a 5. Puntaje = ((suma ÷ n) − 1) × 25. Necesita al menos 10 de 11 respondidos.',
+    fuente: 'Beaton DE et al. J Bone Joint Surg Am 2005;87(5):1038-46. © Institute for Work & Health: uso clínico sin fines de lucro libre, con crédito a los autores. Usa el formulario oficial (dash.iwh.on.ca).',
+    items: items('Ítem ', 11, 1, 5),
+    calc: r => { const v = vals(r, SCALES.quickdash.items.map(i => i.id)); if (!v.length) return null; if (v.length < 10) return { principal: null, aviso: 'Faltan ítems: se necesitan al menos 10 de 11.' }; return { principal: r1((sum(v) / v.length - 1) * 25), faltan: 11 - v.length }; },
+  },
+  koos: {
+    nombre: 'KOOS — Rodilla (gráfico: subescala Dolor)', corto: 'KOOS-Dolor', mejor: 'alta', unidad: '/100', max: 100, area: 'Rodilla',
+    ayuda: '42 ítems de 0 a 4 en 5 subescalas. Cada subescala = 100 − (promedio × 100 ÷ 4). 100 = sin problemas. En el gráfico se sigue la subescala Dolor.',
+    fuente: 'Roos EM et al. J Orthop Sports Phys Ther 1998;28(2):88-96. Roos EM, Lohmander LS. Health Qual Life Outcomes 2003;1:64. Licencia vía Mapi Research Trust: usa el formulario oficial.',
+    items: subItems(KOOS_SUBS),
+    calc: r => subescalasKH(r, KOOS_SUBS),
+  },
+  hoos: {
+    nombre: 'HOOS — Cadera (gráfico: subescala Dolor)', corto: 'HOOS-Dolor', mejor: 'alta', unidad: '/100', max: 100, area: 'Cadera',
+    ayuda: '40 ítems de 0 a 4 en 5 subescalas. Cada subescala = 100 − (promedio × 100 ÷ 4). 100 = sin problemas. En el gráfico se sigue la subescala Dolor.',
+    fuente: 'Nilsdotter AK et al. BMC Musculoskelet Disord 2003;4:10. Licencia vía Mapi Research Trust: usa el formulario oficial.',
+    items: subItems(HOOS_SUBS),
+    calc: r => subescalasKH(r, HOOS_SUBS),
+  },
+};
+const fmtPuntaje = (k, v) => v == null ? '—' : `${(k === 'groc' && v > 0) ? '+' : ''}${String(v).replace('.', ',')}${SCALES[k].unidad}`;
+/* Lectura del cambio: solo dirección (mejor/peor), sin inventar umbrales. */
+function lecturaNeutra(k, a, b) {
+  if (a == null || b == null || k === 'groc') return { txt: '—', cls: '' };
+  const d = r1(b - a); if (d === 0) return { txt: 'sin cambio', cls: 'igual' };
+  const fav = SCALES[k].mejor === 'alta' ? d > 0 : d < 0;
+  return { txt: `${d > 0 ? '+' : ''}${String(d).replace('.', ',')} (${SCALES[k].mejor === 'alta' ? 'mayor' : 'menor'} = mejor)`, cls: fav ? 'mejor' : 'peor' };
+}
+function lecturaCambio(k, a, b) {
+  if (a == null || b == null || k === 'groc') return { txt: '', cls: '' };
+  const d = r1(b - a); if (d === 0) return { txt: 'sin cambio', cls: 'igual' };
+  const mejora = SCALES[k].mejor === 'alta' ? d > 0 : d < 0;
+  return { txt: `${d > 0 ? '+' : ''}${String(d).replace('.', ',')} · ${mejora ? 'mejora' : 'retroceso'}`, cls: mejora ? 'mejor' : 'peor' };
+}
+
+/* ---------- gráfico de línea (SVG propio, sin librerías) ---------- */
+function grafico(puntos, { min = 0, max = 10, mejor = 'baja', titulo = '', unidad = '' } = {}) {
+  if (!puntos.length) return `<div class="vacio-graf">Aún no hay datos para graficar.</div>`;
+  const W = 560, H = 190, L = 34, R = 16, T = 18, B = 34;
+  const xs = puntos.length === 1 ? [L + (W - L - R) / 2] : puntos.map((_, i) => L + i * (W - L - R) / (puntos.length - 1));
+  const y = v => T + (1 - (v - min) / (max - min)) * (H - T - B);
+  const path = puntos.map((p, i) => `${i ? 'L' : 'M'}${xs[i].toFixed(1)},${y(p.y).toFixed(1)}`).join(' ');
+  const area = `${path} L${xs[xs.length - 1].toFixed(1)},${H - B} L${xs[0].toFixed(1)},${H - B} Z`;
+  const ticks = [min, (min + max) / 2, max].map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="g-grid"/><text x="${L - 6}" y="${y(t) + 4}" class="g-tick" text-anchor="end">${r1(t)}</text>`).join('');
+  const step = Math.ceil(puntos.length / 8);
+  const labels = puntos.map((p, i) => (i % step === 0 || i === puntos.length - 1) ? `<text x="${xs[i]}" y="${H - 12}" class="g-tick" text-anchor="middle">${esc(p.lab)}</text>` : '').join('');
+  const dots = puntos.map((p, i) => {
+    const prev = puntos[i - 1]; let cls = '';
+    if (prev) { const d = p.y - prev.y; cls = d === 0 ? '' : ((mejor === 'alta' ? d > 0 : d < 0) ? 'g-up' : 'g-down'); }
+    return `<circle cx="${xs[i]}" cy="${y(p.y)}" r="5" class="g-dot ${cls}"><title>${esc(p.lab)}: ${p.y}${unidad}</title></circle>`;
+  }).join('');
+  const last = puntos[puntos.length - 1];
+  const gid = 'g' + uid();
+  return `<svg viewBox="0 0 ${W} ${H}" class="graf" role="img" aria-label="${esc(titulo)}">
+    <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26C6DA" stop-opacity=".35"/><stop offset="1" stop-color="#26C6DA" stop-opacity="0"/></linearGradient></defs>
+    ${ticks}<text x="${W - R}" y="${T - 6}" class="g-dir" text-anchor="end">${mejor === 'alta' ? '↑ mejor' : '↓ mejor'}</text>
+    <path d="${area}" fill="url(#${gid})"/><path d="${path}" class="g-line"/>${dots}${labels}
+    <text x="${xs[xs.length - 1]}" y="${y(last.y) - 11}" class="g-last" text-anchor="middle">${String(last.y).replace('.', ',')}</text></svg>`;
+}
+
+/* ---------- ventana modal simple ---------- */
+function modal(html, onSubmit) {
+  const w = document.createElement('div'); w.className = 'modal-bg';
+  w.innerHTML = `<form class="modal">${html}<div class="acciones"><button type="button" class="btn sec" data-x>Cancelar</button><button class="btn">Aceptar</button></div></form>`;
+  document.body.appendChild(w);
+  const cerrar = () => w.remove();
+  w.querySelector('[data-x]').onclick = cerrar;
+  w.onclick = e => { if (e.target === w) cerrar(); };
+  w.querySelector('form').onsubmit = async e => { e.preventDefault(); const ok = await onSubmit(Object.fromEntries(new FormData(e.target)), e.target); if (ok !== false) cerrar(); };
+  setTimeout(() => w.querySelector('input,textarea,select')?.focus(), 30);
+}
+function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); }
+
+/* ---------- formularios genéricos ---------- */
+const SECCIONES = {
+  datos: { titulo: 'Datos personales', campos: [['nombre', 'Nombre completo'], ['rut', 'RUT'], ['nacimiento', 'Fecha de nacimiento', 'date'], ['sexo', 'Sexo', 'select', ['', 'Femenino', 'Masculino', 'Otro']], ['telefono', 'Teléfono', 'tel'], ['direccion', 'Dirección de atención'], ['comuna', 'Comuna'], ['prevision', 'Previsión', 'select', ['', 'FONASA', 'ISAPRE', 'Particular', 'Otra']], ['ocupacion', 'Ocupación'], ['contacto', 'Contacto de emergencia']] },
+  derivacion: { titulo: 'Derivación', campos: [['medico', 'Médico que deriva'], ['especialidad', 'Especialidad'], ['fecha', 'Fecha de la orden', 'date'], ['diagnostico', 'Diagnóstico médico', 'textarea'], ['indicacion', 'Indicación médica (n° de sesiones, observaciones)', 'textarea']] },
+  antecedentes: { titulo: 'Antecedentes', campos: [['morbidos', 'Mórbidos', 'textarea'], ['quirurgicos', 'Quirúrgicos', 'textarea'], ['otros', 'Hábitos, actividad física y contexto social', 'textarea']] },
+  farmacos: { titulo: 'Fármacos', campos: [['texto', 'Fármacos en uso (nombre, dosis, horario)', 'textarea']] },
+  banderas: { titulo: 'Banderas rojas', campos: [['presentes', '¿Presenta banderas rojas?', 'select', ['no', 'sí', 'en estudio']], ['texto', 'Detalle y conducta tomada', 'textarea']] },
+  evaluacion: { titulo: 'Evaluación inicial', campos: [['fecha', 'Fecha', 'date'], ['area', 'Área principal', 'select', AREAS], ['eva', 'Dolor actual (EVA 0–10)', 'number'], ['motivo', 'Motivo de consulta (en palabras del paciente)', 'textarea'], ['inicio', 'Historia del problema actual', 'textarea'], ['hallazgos', 'Examen físico: observación, palpación, rango articular, fuerza, pruebas especiales', 'textarea'], ['funcion', 'Evaluación funcional (marcha, transferencias, AVD)', 'textarea']] },
+  plan: { titulo: 'Plan de tratamiento (FITT)', campos: [['frecuencia', 'Frecuencia (sesiones por semana y duración total)'], ['intensidad', 'Intensidad (carga, dolor tolerado, esfuerzo percibido)'], ['tiempo', 'Tiempo (minutos por sesión)'], ['tipo', 'Tipo (intervenciones y ejercicios)', 'textarea'], ['domicilio', 'Indicaciones para la casa', 'textarea']] },
+  alta: { titulo: 'Alta', campos: [['fecha', 'Fecha de alta', 'date'], ['motivo', 'Motivo', 'select', ['', 'Objetivos logrados', 'Término de sesiones indicadas', 'Derivación a otro profesional', 'Abandono', 'Otro']], ['estado', 'Estado al alta', 'textarea']] },
+};
+function campo([k, label, tipo = 'text', opts], val) {
+  const v = val ?? '';
+  let input;
+  if (tipo === 'textarea') input = `<textarea name="${k}" rows="3">${esc(v)}</textarea>`;
+  else if (tipo === 'select') input = `<select name="${k}">${opts.map(o => `<option ${o === v ? 'selected' : ''} value="${esc(o)}">${esc(o || '—')}</option>`).join('')}</select>`;
+  else input = `<input name="${k}" type="${tipo}" value="${esc(v)}" ${tipo === 'number' ? 'min="0" max="10" step="1"' : ''}>`;
+  return `<label class="campo ${tipo === 'textarea' ? 'ancho' : ''}"><span>${esc(label)}</span>${input}</label>`;
+}
+const formSeccion = (p, key) => `<form class="card" data-sec="${key}"><h3>${SECCIONES[key].titulo}</h3><div class="grid-campos">${SECCIONES[key].campos.map(c => campo(c, p[key][c[0]])).join('')}</div><div class="acciones"><button class="btn">Guardar ${SECCIONES[key].titulo.toLowerCase()}</button></div></form>`;
+function guardarSeccion(p, key, form) {
+  const nuevo = { ...p[key], ...Object.fromEntries(new FormData(form)) };
+  if (JSON.stringify(nuevo) === JSON.stringify(p[key])) { toast('Sin cambios'); return; }
+  const vacio = Object.values(p[key]).every(v => !v || v === 'no');
+  if (!vacio) registrar(p, SECCIONES[key]?.titulo || key, p[key]);
+  p[key] = nuevo; save(); toast('Guardado'); render();
+}
+
+/* ---------- navegación ---------- */
+const route = () => (location.hash.slice(2) || 'agenda').split('/');
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+let agendaDia = todayISO(), agendaVista = 'dia';
+
+function render() {
+  if (!S) return;
+  const [r, id, tab] = route();
+  if (r === 'informe') { document.body.className = 'modo-informe'; $('#app').innerHTML = vistaInforme(id, tab); return; }
+  document.body.className = '';
+  const c = S.config;
+  const nav = [['agenda', 'Agenda', 'M7 3v2M17 3v2M4 8h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z'], ['pacientes', 'Pacientes', 'M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM21 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8'], ['ajustes', 'Ajustes', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z']];
+  const activo = r === 'p' ? 'pacientes' : r;
+  let cuerpo = '';
+  if (r === 'agenda') cuerpo = vistaAgenda();
+  else if (r === 'pacientes') cuerpo = vistaPacientes();
+  else if (r === 'p') cuerpo = vistaPaciente(id, tab || 'resumen');
+  else if (r === 'ajustes') cuerpo = vistaAjustes();
+  $('#app').innerHTML = `
+  <aside class="lado">
+    <div class="marca">${monograma(c.nombre)}<div><b>${esc(c.nombre || 'Tu nombre')}</b><small>${esc(c.titulo || 'Kinesiólogo')}</small></div></div>
+    <nav>${nav.map(([k, t, d]) => `<a href="#/${k}" class="${activo === k ? 'on' : ''}"><svg viewBox="0 0 24 24"><path d="${d}"/></svg><span>${t}</span></a>`).join('')}</nav>
+    <div class="pie-lado"><span id="saved" data-s="local">Guardado en este equipo</span><span id="nube" data-s="${NUBE_ESTADO}">${esc(textoNube())}</span><button class="lnk" data-act="bloquear">Bloquear</button></div>
+  </aside>
+  <main class="contenido"><div class="barra-movil"><span>${esc(textoNube())}</span><button class="lnk" data-act="bloquear">Bloquear</button></div><div id="banners">${banners()}</div>${cuerpo}</main>`;
+}
+function monograma(nombre) { return `<svg class="mono" viewBox="0 0 48 48"><defs><linearGradient id="mg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#26C6DA"/><stop offset="1" stop-color="#00838F"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="url(#mg)"/><path d="M10 34c6-1 9-6 14-6s8 5 14 6" fill="none" stroke="#E0F7FA" stroke-width="2.4" stroke-linecap="round" opacity=".7"/><text x="24" y="25" text-anchor="middle" font-size="15" font-weight="700" fill="#fff" font-family="inherit">${esc(iniciales(nombre) || 'K')}</text></svg>`; }
+function banners() {
+  let h = '';
+  if (location.protocol === 'file:') h += `<div class="banner"><span><b>Esta es la copia vieja del Mac y no se sincroniza.</b> Usa la app instalada (tu dirección de GitHub Pages). Aquí solo descarga respaldos.</span></div>`;
+  if (NUBE?.uid) {
+    if (NUBE_ESTADO === 'caida') h += `<div class="banner"><span><b>La nube no responde.</b> Si pasó una semana con poco uso, Supabase pausa el proyecto gratis: entra a supabase.com/dashboard, abre tu proyecto y aprieta <b>Resume project</b>. Mientras, todo queda guardado en este equipo y se sube solo al volver.</span><button class="btn mini sec" data-act="sincronizar">Reintentar</button></div>`;
+    else if (NUBE_ESTADO === 'login') h += `<div class="banner"><span>La nube pide que vuelvas a entrar con tu usuario de Supabase.</span><button class="btn mini" data-act="conectar-nube">Entrar</button></div>`;
+    else if (NUBE_ESTADO === 'clave') h += `<div class="banner"><span>Las fichas de la nube están cifradas con otra clave.</span><button class="btn mini" data-act="clave-nube">Escribir esa clave</button></div>`;
+    else if (NUBE.ultima && Date.now() - new Date(NUBE.ultima) > 5 * 864e5) h += `<div class="banner suave"><span>Hace más de 5 días que no se sincroniza. Si el proyecto de Supabase queda una semana sin uso, se pausa.</span><button class="btn mini sec" data-act="sincronizar">Sincronizar ahora</button></div>`;
+  }
+  if (DIR_PENDIENTE) h += `<div class="banner"><span>La carpeta de respaldo necesita tu permiso otra vez.</span><button class="btn mini" data-act="reconectar">Reconectar respaldo</button></div>`;
+  else if (!DIR && 'showDirectoryPicker' in window) h += `<div class="banner suave"><span>Activa el respaldo automático en una carpeta de tu Mac (iCloud).</span><a class="btn mini sec" href="#/ajustes">Configurar</a></div>`;
+  return h;
+}
+
+/* ---------- AGENDA ---------- */
+const ESTADOS = { confirmada: 'Confirmada', pendiente: 'Por confirmar', asistio: 'Asistió', no_asistio: 'No asistió', cancelada: 'Cancelada' };
+function vistaAgenda() {
+  const hoy = todayISO();
+  const lunes = addDays(agendaDia, -((dObj(agendaDia).getDay() + 6) % 7));
+  const dias = agendaVista === 'dia' ? [agendaDia] : [...Array(7)].map((_, i) => addDays(lunes, i));
+  const citasDia = d => S.citas.filter(c => c.fecha === d).sort((a, b) => a.hora.localeCompare(b.hora));
+  const delDia = citasDia(hoy);
+  const titulo = agendaVista === 'dia' ? fFechaLarga(agendaDia) : `Semana del ${fFecha(lunes)}`;
+  const cuerpo = agendaVista === 'dia'
+    ? (citasDia(agendaDia).map(tarjetaCita).join('') || `<div class="vacio"><b>Día libre.</b><span>Agrega una cita con el botón de arriba.</span></div>`)
+    : `<div class="semana">${dias.map(d => `<div class="col-dia ${d === hoy ? 'hoy' : ''}"><button class="cab-dia" data-act="ir-dia" data-d="${d}"><small>${dObj(d).toLocaleDateString('es-CL', { weekday: 'short' })}</small><b>${dObj(d).getDate()}</b></button>${citasDia(d).map(c => { const p = pac(c.pacienteId); return `<button class="chip-cita est-${c.estado}" data-act="ir-dia" data-d="${d}"><b>${esc(c.hora)}</b> ${esc(p?.datos.nombre.split(' ')[0] || '?')}</button>`; }).join('')}</div>`).join('')}</div>`;
+  return `
+  <header class="cab"><div><p class="eyebrow">Agenda</p><h1>${esc(titulo)}</h1></div>
+    <button class="btn" data-act="nueva-cita">+ Nueva cita</button></header>
+  <section class="hoy-resumen">
+    <div class="kpi"><b>${delDia.length}</b><span>citas hoy</span></div>
+    <div class="kpi"><b>${delDia.filter(c => c.estado === 'asistio').length}</b><span>atendidas</span></div>
+    <div class="kpi"><b>${S.pacientes.filter(p => p.estado === 'activo').length}</b><span>pacientes activos</span></div>
+  </section>
+  <div class="barra-agenda">
+    <div class="seg"><button class="${agendaVista === 'dia' ? 'on' : ''}" data-act="vista" data-v="dia">Día</button><button class="${agendaVista === 'semana' ? 'on' : ''}" data-act="vista" data-v="semana">Semana</button></div>
+    <div class="nav-fecha"><button class="btn sec mini" data-act="mover" data-n="-1">‹</button><button class="btn sec mini" data-act="hoy">Hoy</button><button class="btn sec mini" data-act="mover" data-n="1">›</button><input type="date" value="${agendaDia}" data-act="fecha-agenda"></div>
+  </div>
+  <section class="lista-citas">${cuerpo}</section>`;
+}
+function tarjetaCita(c) {
+  const p = pac(c.pacienteId); if (!p) return '';
+  const ses = S.sesiones.find(s => s.citaId === c.id);
+  return `<article class="cita est-${c.estado}">
+    <div class="hora"><b>${esc(c.hora)}</b><small>${c.duracion || 60} min</small></div>
+    <div class="info"><a href="#/p/${p.id}" class="nombre">${esc(p.datos.nombre)}</a>
+      <small>${esc(c.lugar || p.datos.direccion || 'Sin dirección')}${c.nota ? ' · ' + esc(c.nota) : ''}</small>
+      <div class="fila-acc">
+        <select data-act="estado-cita" data-id="${c.id}">${Object.entries(ESTADOS).map(([k, t]) => `<option value="${k}" ${k === c.estado ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        ${ses ? `<a class="btn mini sec" href="#/p/${p.id}/sesiones">Ver evolución</a>` : `<button class="btn mini" data-act="evolucionar" data-id="${c.id}">Evolucionar</button>`}
+        <a class="btn mini sec" target="_blank" rel="noopener" href="${linkCalendar(c, p)}">Google Calendar</a>
+      </div></div></article>`;
+}
+/* Al calendario va solo la sigla del paciente y el lugar, no el nombre completo. */
+function linkCalendar(c, p) {
+  const ini = c.fecha.replace(/-/g, '') + 'T' + c.hora.replace(':', '') + '00';
+  const fin = new Date(`${c.fecha}T${c.hora}:00`); fin.setMinutes(fin.getMinutes() + (+c.duracion || 60));
+  const f = todayISO(fin).replace(/-/g, '') + 'T' + pad(fin.getHours()) + pad(fin.getMinutes()) + '00';
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: `Kine · ${iniciales(p.datos.nombre)}`, dates: `${ini}/${f}`, ctz: 'America/Santiago', location: c.lugar || p.datos.direccion || '', details: 'Sesión de kinesiología a domicilio' });
+  return 'https://calendar.google.com/calendar/render?' + q;
+}
+function dialogoCita(pacienteId) {
+  const act = S.pacientes.filter(p => p.estado === 'activo');
+  if (!act.length) { toast('Primero crea un paciente'); location.hash = '#/pacientes'; return; }
+  modal(`<h3>Nueva cita</h3><div class="grid-campos">
+    <label class="campo ancho"><span>Paciente</span><select name="pacienteId">${act.map(p => `<option value="${p.id}" ${p.id === pacienteId ? 'selected' : ''}>${esc(p.datos.nombre)}</option>`).join('')}</select></label>
+    <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${agendaDia}" required></label>
+    <label class="campo"><span>Hora</span><input type="time" name="hora" value="10:00" required></label>
+    <label class="campo"><span>Duración (min)</span><input type="number" name="duracion" value="60" min="15" step="15"></label>
+    <label class="campo"><span>Estado</span><select name="estado">${Object.entries(ESTADOS).slice(0, 2).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
+    <label class="campo ancho"><span>Lugar (vacío = dirección del paciente)</span><input name="lugar"></label>
+    <label class="campo ancho"><span>Nota</span><input name="nota"></label></div>`, d => {
+    S.citas.push({ id: uid(), creado: nowISO(), ...d, historial: [] }); agendaDia = d.fecha; save(); render(); toast('Cita agendada');
+  });
+}
+
+/* ---------- PACIENTES ---------- */
+let filtro = '', verAltas = false;
+function vistaPacientes() {
+  const lista = S.pacientes.filter(p => (verAltas ? p.estado === 'alta' : p.estado === 'activo') && (p.datos.nombre + ' ' + p.datos.rut + ' ' + p.derivacion.diagnostico).toLowerCase().includes(filtro.toLowerCase()));
+  return `<header class="cab"><div><p class="eyebrow">Pacientes</p><h1>${verAltas ? 'Dados de alta' : 'En tratamiento'}</h1></div><button class="btn" data-act="nuevo-paciente">+ Nuevo paciente</button></header>
+  <div class="barra-agenda"><input class="buscar" placeholder="Buscar por nombre, RUT o diagnóstico" value="${esc(filtro)}" data-act="filtro">
+  <div class="seg"><button class="${!verAltas ? 'on' : ''}" data-act="ver-altas" data-v="0">Activos</button><button class="${verAltas ? 'on' : ''}" data-act="ver-altas" data-v="1">Altas</button></div></div>
+  <section class="tarjetas-pac">${lista.map(tarjetaPaciente).join('') || `<div class="vacio"><b>No hay pacientes aquí.</b><span>Crea uno nuevo o carga los pacientes de ejemplo en Ajustes.</span></div>`}</section>`;
+}
+function tarjetaPaciente(p) {
+  const ses = sesionesDe(p.id).filter(s => !s.anulada);
+  const evas = ses.filter(s => s.evaPre !== '' && s.evaPre != null).map(s => +s.evaPre);
+  const ini = p.evaluacion.eva !== '' ? +p.evaluacion.eva : evas[0], act = evas.length ? evas[evas.length - 1] : null;
+  const lc = lecturaCambio('eva', ini, act);
+  return `<a class="pac" href="#/p/${p.id}">
+    <div class="av">${esc(iniciales(p.datos.nombre))}</div>
+    <div class="pi"><b>${esc(p.datos.nombre || 'Sin nombre')}${p.demo ? ' <em class="tag">ejemplo</em>' : ''}${p.banderas.presentes === 'sí' ? ' <em class="tag rojo">bandera roja</em>' : ''}</b>
+    <small>${esc(p.derivacion.diagnostico || 'Sin diagnóstico médico')} · ${esc(p.evaluacion.area || 'área sin definir')}</small></div>
+    <div class="pd"><b>${ses.length}</b><small>sesiones</small></div>
+    <div class="pd"><b class="${lc.cls}">${ini ?? '—'} → ${act ?? '—'}</b><small>EVA</small></div></a>`;
+}
+
+const TABS = [['resumen', 'Resumen'], ['ficha', 'Ficha'], ['evaluacion', 'Evaluación'], ['diagnostico', 'Diagnóstico y objetivos'], ['plan', 'Plan'], ['sesiones', 'Evolución'], ['escalas', 'Escalas'], ['informes', 'Informes'], ['historial', 'Historial']];
+function vistaPaciente(id, tab) {
+  const p = pac(id); if (!p) return `<div class="vacio">Paciente no encontrado.</div>`;
+  const e = edad(p.datos.nacimiento);
+  const cab = `<header class="cab-pac"><a href="#/pacientes" class="volver">‹ Pacientes</a>
+    <div class="cab-fila"><div class="av grande">${esc(iniciales(p.datos.nombre))}</div><div><h1>${esc(p.datos.nombre || 'Paciente nuevo')}</h1>
+    <p class="sub">${[e != null ? e + ' años' : '', p.datos.rut, p.datos.prevision, p.evaluacion.area].filter(Boolean).map(esc).join(' · ') || 'Completa la ficha'}${p.estado === 'alta' ? ' · <em class="tag">alta</em>' : ''}${p.demo ? ' · <em class="tag">ejemplo ficticio</em>' : ''}</p></div>
+    <div class="cab-acc"><button class="btn sec" data-act="cita-pac" data-id="${p.id}">Agendar</button><button class="btn" data-act="nueva-sesion" data-id="${p.id}">+ Sesión</button></div></div>
+    ${p.banderas.presentes !== 'no' ? `<div class="alerta">⚑ Banderas rojas: <b>${esc(p.banderas.presentes)}</b>. ${esc(p.banderas.texto)}</div>` : ''}
+    <nav class="tabs">${TABS.map(([k, t]) => `<a href="#/p/${p.id}/${k}" class="${tab === k ? 'on' : ''}">${t}</a>`).join('')}</nav></header>`;
+  const vistas = { resumen: tabResumen, ficha: tabFicha, evaluacion: tabEvaluacion, diagnostico: tabDiagnostico, plan: tabPlan, sesiones: tabSesiones, escalas: tabEscalas, informes: tabInformes, historial: tabHistorial };
+  return cab + `<div class="tab-cuerpo" data-pac="${p.id}">${(vistas[tab] || tabResumen)(p)}</div>`;
+}
+
+function seriesEVA(p) {
+  const pts = [];
+  if (p.evaluacion.eva !== '' && p.evaluacion.fecha) pts.push({ lab: 'Eval.', y: +p.evaluacion.eva, fecha: p.evaluacion.fecha });
+  sesionesDe(p.id).filter(s => !s.anulada && s.evaPre !== '' && s.evaPre != null).forEach((s, i) => pts.push({ lab: `S${i + 1}`, y: +s.evaPre, fecha: s.fecha }));
+  return pts;
+}
+function seriesEscala(p, k) { return escalasDe(p.id).filter(e => e.tipo === k).map(e => ({ lab: dObj(e.fecha).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }), y: e.resultado?.principal, e })).filter(x => x.y != null); }
+
+function tabResumen(p) {
+  const ses = sesionesDe(p.id).filter(s => !s.anulada);
+  const cit = citasDe(p.id).filter(c => c.fecha <= todayISO() && c.estado !== 'cancelada' && c.estado !== 'pendiente' && c.estado !== 'confirmada');
+  const asist = cit.length ? Math.round(cit.filter(c => c.estado === 'asistio').length / cit.length * 100) : null;
+  const eva = seriesEVA(p);
+  const lc = eva.length > 1 ? lecturaCambio('eva', eva[0].y, eva[eva.length - 1].y) : { txt: '', cls: '' };
+  const obj = p.objetivos.filter(o => !o.anulado);
+  const tipos = [...new Set(escalasDe(p.id).map(e => e.tipo))].filter(k => k !== 'eva');
+  const proxima = S.citas.filter(c => c.pacienteId === p.id && c.fecha >= todayISO() && ['confirmada', 'pendiente'].includes(c.estado)).sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora))[0];
+  return `
+  <section class="kpis">
+    <div class="kpi grande"><span>Dolor (EVA)</span><b>${eva.length ? `${eva[0].y} → ${eva[eva.length - 1].y}` : '—'}</b><em class="${lc.cls}">${lc.txt || 'registra EVA en cada sesión'}</em></div>
+    <div class="kpi"><span>Sesiones</span><b>${ses.length}</b><em>${p.plan.frecuencia ? esc(p.plan.frecuencia) : 'sin plan definido'}</em></div>
+    <div class="kpi"><span>Asistencia</span><b>${asist == null ? '—' : asist + '%'}</b><em>de las citas pasadas</em></div>
+    <div class="kpi"><span>Objetivos</span><b>${obj.filter(o => o.estado === 'logrado').length}/${obj.length}</b><em>logrados</em></div>
+  </section>
+  <section class="card"><div class="card-cab"><h3>Dolor sesión a sesión</h3><small>Cada punto: EVA al inicio de la sesión. Verde = mejora respecto a la anterior · ámbar = retroceso.</small></div>${grafico(eva, { max: 10, mejor: 'baja', titulo: 'EVA' })}</section>
+  ${tipos.map(k => { const s = seriesEscala(p, k), sc = SCALES[k]; const l = s.length > 1 ? lecturaCambio(k, s[0].y, s[s.length - 1].y) : { txt: 'falta un segundo control', cls: '' }; return `<section class="card"><div class="card-cab"><h3>${esc(sc.nombre)}</h3><small class="${l.cls}">${s.length ? fmtPuntaje(k, s[0].y) + ' → ' + fmtPuntaje(k, s[s.length - 1].y) + ' · ' : ''}${l.txt}</small></div>${grafico(s, { min: sc.min || 0, max: sc.max, mejor: sc.mejor, titulo: sc.corto })}</section>`; }).join('')}
+  <section class="dos-col">
+    <div class="card"><h3>Próxima cita</h3>${proxima ? `<p class="grande-txt">${fFechaLarga(proxima.fecha)}, ${esc(proxima.hora)}</p><p class="sub">${esc(proxima.lugar || p.datos.direccion)}</p>` : `<p class="sub">Sin citas agendadas.</p><button class="btn sec mini" data-act="cita-pac" data-id="${p.id}">Agendar</button>`}</div>
+    <div class="card"><h3>Objetivos</h3>${obj.length ? `<ul class="obj-mini">${obj.map(o => `<li class="o-${o.estado}">${esc(o.texto)}</li>`).join('')}</ul>` : `<p class="sub">Aún sin objetivos. Defínelos en "Diagnóstico y objetivos".</p>`}</div>
+  </section>`;
+}
+const tabFicha = p => `<div class="pila">${['datos', 'derivacion', 'antecedentes', 'farmacos', 'banderas'].map(k => formSeccion(p, k)).join('')}
+  <div class="card"><h3>Estado del tratamiento</h3><p class="sub">${p.estado === 'alta' ? `Dado de alta el ${fFecha(p.alta.fecha)}.` : 'En tratamiento.'}</p>${formSeccion(p, 'alta').replace('<form class="card"', '<form class="sin-borde"')}
+  <div class="acciones">${p.estado === 'activo' ? `<button class="btn sec" data-act="dar-alta" data-id="${p.id}">Marcar como alta</button>` : `<button class="btn sec" data-act="reabrir" data-id="${p.id}">Reabrir tratamiento</button>`}</div></div></div>`;
+function tabEvaluacion(p) {
+  const area = p.evaluacion.area, sug = [...(SUGERIDAS[area] || []), ...GENERALES.filter(k => k !== 'groc')];
+  return `<div class="pila">${formSeccion(p, 'evaluacion')}
+  <div class="card"><h3>Escalas para la evaluación inicial</h3><p class="sub">${area ? `Para <b>${esc(area)}</b> se sugieren:` : 'Elige el área principal para ver las escalas sugeridas. Generales:'}</p>
+  <div class="chips">${sug.map(k => `<button class="chip" data-act="aplicar-escala" data-id="${p.id}" data-k="${k}">${esc(SCALES[k].corto)}</button>`).join('')}</div></div></div>`;
+}
+function tabDiagnostico(p) {
+  const objetivos = p.objetivos.map(o => `<li class="objetivo ${o.anulado ? 'anulado' : ''}">
+    <div><span class="tag">${esc(o.tipo)}</span> <b>Se plantea que el paciente logre ${esc(o.texto)}</b>${o.plazo ? ` en un plazo de ${esc(o.plazo)} semanas` : ''}.
+    ${o.anulado ? `<small>Anulado: ${esc(o.anulado.motivo)}</small>` : ''}</div>
+    ${o.anulado ? '' : `<select data-act="estado-obj" data-pac="${p.id}" data-id="${o.id}">${['en curso', 'logrado', 'parcial', 'no logrado'].map(s => `<option ${s === o.estado ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="lnk" data-act="anular-obj" data-pac="${p.id}" data-id="${o.id}">anular</button>`}</li>`).join('');
+  return `<div class="pila">
+  <form class="card" data-sec="cif"><h3>Diagnóstico kinésico (CIF)</h3><p class="sub">Completa los cuatro niveles y genera la prosa. Después la puedes corregir a mano.</p>
+  <div class="grid-campos">
+    ${campo(['estructura', 'Estructura y función corporal (deficiencias)', 'textarea'], p.cif.estructura)}
+    ${campo(['actividad', 'Limitaciones en la actividad', 'textarea'], p.cif.actividad)}
+    ${campo(['participacion', 'Restricciones en la participación', 'textarea'], p.cif.participacion)}
+    ${campo(['contexto', 'Factores contextuales (personales y ambientales; facilitadores y barreras)', 'textarea'], p.cif.contexto)}
+    <label class="campo ancho"><span>Diagnóstico en prosa <button type="button" class="lnk" data-act="generar-cif">generar desde los campos</button></span><textarea name="prosa" rows="6">${esc(p.cif.prosa)}</textarea></label>
+  </div><div class="acciones"><button class="btn">Guardar diagnóstico</button></div></form>
+  <div class="card"><h3>Objetivos</h3><p class="sub">Redáctalos SMART: específico, medible, alcanzable, relevante y con plazo. Ej.: "subir y bajar 12 peldaños sin apoyo de baranda, con dolor ≤ 3/10".</p>
+  <ul class="lista-obj">${objetivos || '<li class="sub">Sin objetivos todavía.</li>'}</ul>
+  <form class="obj-nuevo" data-act-form="nuevo-obj" data-pac="${p.id}"><select name="tipo"><option>general</option><option selected>específico</option></select>
+  <span class="prefijo">Se plantea que el paciente logre</span><input name="texto" required placeholder="…qué, cuánto y en qué condición"><input name="plazo" type="number" min="1" placeholder="semanas"><button class="btn">Agregar</button></form></div></div>`;
+}
+const tabPlan = p => `<div class="pila">${formSeccion(p, 'plan')}</div>`;
+
+/* ---------- SESIONES (SOAP) ---------- */
+function tabSesiones(p) {
+  const ses = sesionesDe(p.id);
+  let n = 0;
+  const filas = ses.map(s => {
+    if (!s.anulada) n++;
+    const prev = ses.filter(x => !x.anulada && x.evaPre !== '' && x.evaPre != null && x.fecha + (x.hora || '') < s.fecha + (s.hora || '')).pop();
+    const lc = lecturaCambio('eva', prev ? +prev.evaPre : (p.evaluacion.eva !== '' ? +p.evaluacion.eva : null), s.evaPre !== '' ? +s.evaPre : null);
+    return `<article class="sesion ${s.anulada ? 'anulada' : ''}">
+      <div class="ses-cab"><div><b>${s.anulada ? 'Anulada' : 'Sesión ' + n}</b> · ${fFechaLarga(s.fecha)}</div>
+      <div class="ses-eva">${s.evaPre !== '' ? `EVA ${s.evaPre}${s.evaPost !== '' && s.evaPost != null ? ' → ' + s.evaPost + ' al salir' : ''}` : ''} <em class="${lc.cls}">${lc.txt}</em></div></div>
+      ${s.anulada ? `<p class="sub">Anulada el ${fStamp(s.anulada.fecha)} por ${esc(s.anulada.autor)}: ${esc(s.anulada.motivo)}</p>` : ''}
+      <dl class="soap"><dt>S</dt><dd>${nl(s.s) || '—'}</dd><dt>O</dt><dd>${nl(s.o) || '—'}</dd><dt>A</dt><dd>${nl(s.a) || '—'}</dd><dt>P</dt><dd>${nl(s.p) || '—'}</dd>${s.intervencion ? `<dt>Hecho</dt><dd>${nl(s.intervencion)}</dd>` : ''}</dl>
+      ${s.anulada ? '' : `<div class="fila-acc"><button class="lnk" data-act="editar-sesion" data-id="${s.id}">corregir</button><button class="lnk" data-act="anular-sesion" data-id="${s.id}">anular</button>${s.historial?.length ? `<small>${s.historial.length} corrección(es) · ver en Historial</small>` : ''}</div>`}</article>`;
+  }).reverse().join('');
+  return `<div class="pila"><div class="card"><div class="card-cab"><h3>Evolución</h3><button class="btn mini" data-act="nueva-sesion" data-id="${p.id}">+ Sesión</button></div>${grafico(seriesEVA(p), { max: 10, mejor: 'baja' })}</div>${filas || '<div class="vacio"><b>Sin sesiones.</b><span>Registra la primera con "+ Sesión".</span></div>'}</div>`;
+}
+function dialogoSesion(pacienteId, sesion, citaId) {
+  const s = sesion || { fecha: todayISO(), hora: '', evaPre: '', evaPost: '', s: '', o: '', a: '', p: '', intervencion: '' };
+  if (citaId) { const c = S.citas.find(x => x.id === citaId); s.fecha = c.fecha; s.hora = c.hora; }
+  const ta = (k, l, ph) => `<label class="campo ancho"><span>${l}</span><textarea name="${k}" rows="3" placeholder="${ph}">${esc(s[k])}</textarea></label>`;
+  modal(`<h3>${sesion ? 'Corregir sesión' : 'Nueva sesión'}</h3>${sesion ? '<p class="sub">La versión anterior queda guardada en el historial.</p>' : ''}<div class="grid-campos">
+    <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${s.fecha}" required></label>
+    <label class="campo"><span>Hora</span><input type="time" name="hora" value="${esc(s.hora)}"></label>
+    <label class="campo"><span>EVA al llegar (0–10)</span><input type="number" name="evaPre" min="0" max="10" value="${esc(s.evaPre)}"></label>
+    <label class="campo"><span>EVA al salir (0–10)</span><input type="number" name="evaPost" min="0" max="10" value="${esc(s.evaPost)}"></label>
+    ${ta('s', 'S · Subjetivo', 'Lo que relata: dolor, sueño, qué pudo hacer desde la última sesión')}
+    ${ta('o', 'O · Objetivo', 'Lo que mides y observas: rango, fuerza, pruebas, función')}
+    ${ta('intervencion', 'Intervención realizada', 'Ejercicios, dosis, técnicas, educación')}
+    ${ta('a', 'A · Análisis', '¿Avanza, se mantiene o retrocede? ¿Por qué crees que pasa?')}
+    ${ta('p', 'P · Plan', 'Qué sigue: progresión, indicaciones, próxima sesión')}</div>`, d => {
+    if (sesion) { sesion = S.sesiones.find(x => x.id === sesion.id) || sesion; const antes = { ...sesion }; delete antes.historial; registrar(sesion, 'Sesión ' + fFecha(sesion.fecha), antes); Object.assign(sesion, d); }
+    else {
+      S.sesiones.push({ id: uid(), pacienteId, creado: nowISO(), autor: autor(), citaId: citaId || null, ...d, historial: [] });
+      if (citaId) { const c = S.citas.find(x => x.id === citaId); if (c.estado !== 'asistio') { registrar(c, 'Cita', { estado: c.estado }, 'cambio de estado'); c.estado = 'asistio'; } }
+    }
+    save(); render(); toast(sesion ? 'Corrección guardada' : 'Sesión registrada');
+  });
+}
+
+/* ---------- ESCALAS ---------- */
+function tabEscalas(p) {
+  const area = p.evaluacion.area, sug = SUGERIDAS[area] || [];
+  const regs = S.escalas.filter(e => e.pacienteId === p.id).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const orden = [...sug, ...GENERALES, ...Object.keys(SCALES).filter(k => !sug.includes(k) && !GENERALES.includes(k))];
+  return `<div class="pila"><div class="card"><h3>Aplicar una escala</h3><p class="sub">${sug.length ? `Sugeridas para ${esc(area)} arriba. ` : ''}El paciente responde el formulario oficial y aquí anotas el puntaje de cada ítem: la app calcula el resultado y lo grafica.</p>
+  <div class="chips">${orden.map(k => `<button class="chip ${sug.includes(k) ? 'sug' : ''}" data-act="aplicar-escala" data-id="${p.id}" data-k="${k}">${esc(SCALES[k].corto)}<small>${esc(SCALES[k].area || (k === 'eva' ? 'dolor' : k === 'pcs' ? 'catastrofización' : k === 'groc' ? 'cambio percibido' : 'función'))}</small></button>`).join('')}</div></div>
+  ${regs.map(e => { const sc = SCALES[e.tipo], res = e.resultado || {}; return `<article class="card reg-escala ${e.anulada ? 'anulada' : ''}"><div class="card-cab"><h3>${esc(sc.nombre)}</h3><small>${fFecha(e.fecha)}</small></div>
+    <div class="res"><b>${fmtPuntaje(e.tipo, res.principal)}</b>${res.detalle ? `<ul>${Object.entries(res.detalle).map(([k, v]) => `<li>${esc(k)}: <b>${v == null ? '—' : String(v).replace('.', ',')}</b></li>`).join('')}</ul>` : ''}${res.faltan ? `<small>${res.faltan} ítem(s) sin responder</small>` : ''}${res.aviso ? `<small class="peor">${esc(res.aviso)}</small>` : ''}</div>
+    ${e.tipo === 'psfs' ? `<ul class="psfs-lista">${(e.respuestas.act || []).map(a => `<li>${esc(a.nombre)}: <b>${esc(a.v)}</b>/10</li>`).join('')}</ul>` : ''}
+    ${e.anulada ? `<p class="sub">Anulada: ${esc(e.anulada.motivo)}</p>` : `<button class="lnk" data-act="anular-escala" data-id="${e.id}">anular</button>`}</article>`; }).join('')}</div>`;
+}
+function dialogoEscala(pacienteId, k) {
+  const sc = SCALES[k], p = pac(pacienteId);
+  let cuerpo;
+  if (sc.tipo === 'psfs') {
+    const prev = escalasDe(pacienteId).filter(e => e.tipo === 'psfs').pop();
+    const acts = prev ? prev.respuestas.act.map(a => a.nombre) : ['', '', ''];
+    while (acts.length < 5) acts.push('');
+    cuerpo = acts.map((a, i) => `<div class="psfs-fila"><input name="n${i}" value="${esc(a)}" placeholder="Actividad ${i + 1}${i > 2 ? ' (opcional)' : ''}"><input name="v${i}" type="number" min="0" max="10" placeholder="0–10"></div>`).join('');
+  } else {
+    let grupo = '';
+    cuerpo = sc.items.map(it => {
+      const g = it.grupo && it.grupo !== grupo ? `<h4>${esc(grupo = it.grupo)}</h4>` : '';
+      const opciones = []; for (let v = it.min; v <= it.max; v++) opciones.push(v);
+      return `${g}<div class="item"><span>${esc(it.label)}</span><div class="opc">${opciones.map(v => `<label><input type="radio" name="${it.id}" value="${v}"><i>${v > 0 && it.min < 0 ? '+' + v : v}</i></label>`).join('')}${it.na ? `<label><input type="radio" name="${it.id}" value="na"><i>N/A</i></label>` : ''}</div></div>`;
+    }).join('');
+  }
+  modal(`<h3>${esc(sc.nombre)}</h3><p class="sub">${esc(p.datos.nombre)} · ${esc(sc.ayuda)}</p>
+    <label class="campo"><span>Fecha</span><input type="date" name="_fecha" value="${todayISO()}"></label>
+    <div class="escala-items">${cuerpo}</div><div class="calc-vivo" id="calc">—</div><p class="fuente">Fuente: ${esc(sc.fuente)}</p>`, d => {
+    const resp = leerRespuestas(k, d);
+    const res = sc.calc(resp);
+    if (!res) { toast('Anota al menos un ítem'); return false; }
+    if (res.principal == null && !(res.detalle && Object.values(res.detalle).some(v => v != null))) { toast(res.aviso || 'Faltan ítems'); return false; }
+    S.escalas.push({ id: uid(), pacienteId, tipo: k, fecha: d._fecha, creado: nowISO(), autor: autor(), respuestas: resp, resultado: res });
+    save(); render(); toast(`${sc.corto}: ${fmtPuntaje(k, res.principal)}`);
+  });
+  const f = $('.modal');
+  f.addEventListener('input', () => { const r = sc.calc(leerRespuestas(k, Object.fromEntries(new FormData(f)))); $('#calc').innerHTML = r ? `Resultado: <b>${fmtPuntaje(k, r.principal)}</b>${r.detalle ? ' · ' + Object.entries(r.detalle).map(([a, b]) => `${a} ${b == null ? '—' : String(b).replace('.', ',')}`).join(' · ') : ''}${r.aviso ? ' · ' + r.aviso : ''}` : '—'; });
+}
+function leerRespuestas(k, d) {
+  if (SCALES[k].tipo === 'psfs') return { act: [0, 1, 2, 3, 4].map(i => ({ nombre: (d['n' + i] || '').trim(), v: d['v' + i] ?? '' })).filter(a => a.nombre) };
+  const r = {}; for (const [a, b] of Object.entries(d)) if (a !== '_fecha') r[a] = b; return r;
+}
+
+/* ---------- INFORMES ---------- */
+const tabInformes = p => `<div class="pila"><div class="dos-col">
+  <a class="card informe-btn" href="#/informe/${p.id}/medico"><b>Informe kinésico para el médico</b><span>Estado actual: evaluación, diagnóstico CIF, objetivos, evolución y escalas.</span></a>
+  <a class="card informe-btn" href="#/informe/${p.id}/alta"><b>Informe de alta</b><span>Resumen del tratamiento completo, comparación inicio–alta y recomendaciones.</span></a></div>
+  <p class="sub">El informe se abre listo para imprimir o guardar en PDF (en la ventana de imprimir: "Guardar como PDF"). Antes de imprimir puedes editar la conclusión.</p></div>`;
+function vistaInforme(id, tipo) {
+  const p = pac(id); if (!p) return 'Paciente no encontrado';
+  const c = S.config, e = edad(p.datos.nacimiento), alta = tipo === 'alta';
+  const ses = sesionesDe(p.id).filter(s => !s.anulada);
+  const obj = p.objetivos.filter(o => !o.anulado);
+  const tipos = [...new Set(escalasDe(p.id).map(x => x.tipo))];
+  const filasEsc = tipos.map(k => {
+    const s = seriesEscala(p, k); if (!s.length) return '';
+    const a = s[0], b = s[s.length - 1], sc = SCALES[k];
+    if (k === 'groc') return `<tr><td>${esc(sc.nombre)}</td><td>—</td><td>${fmtPuntaje(k, b.y)}<small>${fFecha(b.e.fecha)} · escala −7 a +7, ya compara con el inicio</small></td><td>—</td></tr>`;
+    const fila = (nom, va, vb, kk = k) => { const l = s.length > 1 ? lecturaNeutra(kk === '_sub' ? k : kk, va, vb) : { txt: 'una medición', cls: '' }; return `<tr><td>${nom}</td><td>${va == null ? '—' : String(va).replace('.', ',') + (kk === k || k === 'spadi' ? sc.unidad : '')}</td><td>${s.length > 1 && vb != null ? String(vb).replace('.', ',') + (kk === k || k === 'spadi' ? sc.unidad : '') : '—'}</td><td class="${l.cls}">${l.txt}</td></tr>`; };
+    let h = `<tr><td>${esc(sc.nombre.replace(' (gráfico: subescala Dolor)', ''))}<small>${fFecha(a.e.fecha)}${s.length > 1 ? ' → ' + fFecha(b.e.fecha) : ''}</small></td><td>${a.e.resultado.detalle && (k === 'koos' || k === 'hoos') ? '' : fmtPuntaje(k, a.y)}</td><td>${a.e.resultado.detalle && (k === 'koos' || k === 'hoos') ? '' : (s.length > 1 ? fmtPuntaje(k, b.y) : '—')}</td><td class="${(k === 'koos' || k === 'hoos') ? '' : lecturaNeutra(k, a.y, b.y).cls}">${(k === 'koos' || k === 'hoos') ? '' : (s.length > 1 ? lecturaNeutra(k, a.y, b.y).txt : 'una medición')}</td></tr>`;
+    if (a.e.resultado.detalle) Object.keys(a.e.resultado.detalle).forEach(sub => { h += fila(`<span class="subfila">${esc(sub)}</span>`, a.e.resultado.detalle[sub], b.e.resultado.detalle?.[sub], k === 'koos' || k === 'hoos' ? k : '_sub'); });
+    return h;
+  }).join('');
+  const eva = seriesEVA(p), lcEva = eva.length > 1 ? lecturaNeutra('eva', eva[0].y, eva[eva.length - 1].y) : null;
+  const conclusionBase = alta
+    ? `Paciente completa ${ses.length} sesiones de kinesiología${p.alta.fecha ? ' y es dado de alta el ' + fFecha(p.alta.fecha) : ''}${p.alta.motivo ? ' (' + p.alta.motivo.toLowerCase() + ')' : ''}. ${eva.length > 1 ? `Dolor EVA/ENA de ${eva[0].y}/10 al inicio a ${eva[eva.length - 1].y}/10 al alta. ` : ''}${obj.length ? `Logra ${obj.filter(o => o.estado === 'logrado').length} de ${obj.length} objetivos planteados. ` : ''}${p.alta.estado || ''}`
+    : `A la fecha, el paciente ha asistido a ${ses.length} sesiones de kinesiología. ${eva.length > 1 ? `Dolor EVA/ENA de ${eva[0].y}/10 en la evaluación a ${eva[eva.length - 1].y}/10 en la última sesión. ` : ''}${obj.length ? `${obj.filter(o => o.estado === 'logrado').length} de ${obj.length} objetivos logrados. ` : ''}`;
+  const sugerBase = alta ? (p.plan.domicilio ? 'Continuar en domicilio: ' + p.plan.domicilio : '') : (p.plan.frecuencia ? `Continuar tratamiento kinésico: ${p.plan.frecuencia}.` : '');
+  return `<div class="barra-informe no-print"><a href="#/p/${p.id}/informes" class="btn sec">‹ Volver</a><span>Los textos con fondo calipso se editan aquí y quedan guardados en la ficha.${p.informes?.[tipo] ? ` <button class="lnk" data-act="texto-auto" data-id="${p.id}" data-k="${tipo}">volver al texto automático</button>` : ''}</span><button class="btn" onclick="window.print()">Imprimir / Guardar PDF</button></div>
+  <article class="hoja">
+    <header class="h-cab">${monograma(c.nombre)}<div><b>${esc(c.nombre)}</b><span>${esc(c.titulo)}${c.registro ? ' · Reg. SIS ' + esc(c.registro) : ''}</span><span>${[c.telefono, c.email, c.ciudad].filter(Boolean).map(esc).join(' · ')}</span></div>
+      <div class="h-tipo"><small>${alta ? 'Informe de alta' : 'Informe kinésico'}</small><b>${fFecha(todayISO())}</b></div></header>
+    <section class="h-blq dos"><div><h4>Paciente</h4><p><b>${esc(p.datos.nombre)}</b><br>${[p.datos.rut ? 'RUT ' + p.datos.rut : '', e != null ? e + ' años' : '', p.datos.prevision].filter(Boolean).map(esc).join(' · ')}</p></div>
+      <div><h4>Derivación</h4><p>${p.derivacion.medico ? 'Dr(a). ' + esc(p.derivacion.medico) : '—'}${p.derivacion.especialidad ? ', ' + esc(p.derivacion.especialidad) : ''}<br>Diagnóstico médico: <b>${esc(p.derivacion.diagnostico || '—')}</b></p></div></section>
+    ${[p.antecedentes.morbidos, p.antecedentes.quirurgicos, p.farmacos.texto].some(Boolean) || p.banderas.presentes !== 'no' ? `<section class="h-blq dos"><div><h4>Antecedentes y fármacos</h4><p>${[['Mórbidos', p.antecedentes.morbidos], ['Quirúrgicos', p.antecedentes.quirurgicos], ['Fármacos', p.farmacos.texto]].filter(x => x[1]).map(([a, b]) => `<b>${a}:</b> ${nl(b)}`).join('<br>') || '—'}</p></div><div><h4>Banderas rojas</h4><p>${p.banderas.presentes === 'no' ? 'No se pesquisan.' : `<b>${esc(p.banderas.presentes)}</b>. ${nl(p.banderas.texto)}`}</p></div></section>` : ''}
+    <section class="h-blq"><h4>Evaluación inicial${p.evaluacion.fecha ? ' · ' + fFecha(p.evaluacion.fecha) : ''}</h4><p>${nl(p.evaluacion.motivo)}${p.evaluacion.hallazgos ? '<br>' + nl(p.evaluacion.hallazgos) : ''}${p.evaluacion.funcion ? '<br>' + nl(p.evaluacion.funcion) : ''}</p></section>
+    <section class="h-blq"><h4>Diagnóstico kinésico</h4><p>${nl(p.cif.prosa) || '—'}</p></section>
+    ${obj.length ? `<section class="h-blq"><h4>Objetivos</h4><ol>${obj.map(o => `<li>Se plantea que el paciente logre ${esc(o.texto)}${o.plazo ? ` en ${esc(o.plazo)} semanas` : ''}. <em class="o-${o.estado.replace(' ', '-')}">${esc(o.estado)}</em></li>`).join('')}</ol></section>` : ''}
+    <section class="h-blq"><h4>Tratamiento</h4><p>${[['Frecuencia', p.plan.frecuencia], ['Intensidad', p.plan.intensidad], ['Tiempo', p.plan.tiempo], ['Tipo', p.plan.tipo]].filter(x => x[1]).map(([a, b]) => `<b>${a}:</b> ${nl(b)}`).join('<br>') || '—'}<br><b>Sesiones realizadas:</b> ${ses.length}${ses.length ? ` (${fFecha(ses[0].fecha)} – ${fFecha(ses[ses.length - 1].fecha)})` : ''}</p></section>
+    ${eva.length ? `<section class="h-blq"><h4>Evolución del dolor (EVA/ENA 0–10)${lcEva ? ` · <span class="${lcEva.cls}">${lcEva.txt}</span>` : ''}</h4>${grafico(eva, { max: 10, mejor: 'baja' })}</section>` : ''}
+    ${filasEsc ? `<section class="h-blq"><h4>Escalas de evaluación</h4><table class="h-tabla"><thead><tr><th>Escala</th><th>Inicial</th><th>${alta ? 'Al alta' : 'Última'}</th><th>Cambio</th></tr></thead><tbody>${filasEsc}</tbody></table></section>` : ''}
+    <section class="h-blq"><h4>${alta ? 'Conclusión' : 'Estado actual'}</h4><div class="editable" contenteditable="true" data-inf="${p.id}|${tipo}|conclusion">${p.informes?.[tipo]?.conclusion != null ? esc(p.informes[tipo].conclusion) : esc(conclusionBase)}</div></section>
+    <section class="h-blq"><h4>Sugerencias</h4><div class="editable" contenteditable="true" data-inf="${p.id}|${tipo}|sugerencias">${p.informes?.[tipo]?.sugerencias != null ? esc(p.informes[tipo].sugerencias) : (esc(sugerBase) || '&nbsp;')}</div></section>
+    <footer class="h-firma"><div><span></span><b>${esc(c.nombre)}</b><small>${esc(c.titulo)}${c.registro ? ' · Reg. SIS ' + esc(c.registro) : ''}</small></div></footer>
+  </article>`;
+}
+
+/* ---------- HISTORIAL ---------- */
+function tabHistorial(p) {
+  const ev = [];
+  p.historial.forEach(h => ev.push({ ...h, donde: 'Ficha' }));
+  sesionesDe(p.id).forEach(s => { (s.historial || []).forEach(h => ev.push({ ...h, donde: 'Evolución' })); if (s.anulada) ev.push({ fecha: s.anulada.fecha, autor: s.anulada.autor, seccion: 'Sesión ' + fFecha(s.fecha), accion: 'anulación', antes: { motivo: s.anulada.motivo } }); });
+  citasDe(p.id).forEach(c => (c.historial || []).forEach(h => ev.push({ ...h, donde: 'Agenda', seccion: `Cita ${fFecha(c.fecha)}` })));
+  S.escalas.filter(e => e.pacienteId === p.id).forEach(e => (e.historial || []).forEach(h => ev.push({ ...h, donde: 'Escalas' })));
+  S.escalas.filter(e => e.pacienteId === p.id && e.anulada).forEach(e => ev.push({ fecha: e.anulada.fecha, autor: e.anulada.autor, seccion: SCALES[e.tipo].corto + ' ' + fFecha(e.fecha), accion: 'anulación', antes: { motivo: e.anulada.motivo } }));
+  ev.sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const OCULTAR = ['id', 'pacienteId', 'citaId', 'creado', 'autor', 'demo'];
+  const ETIQ = { evaPre: 'EVA al llegar', evaPost: 'EVA al salir', s: 'Subjetivo', o: 'Objetivo', a: 'Análisis', p: 'Plan', intervencion: 'Intervención', fecha: 'Fecha', hora: 'Hora', estado: 'Estado', texto: 'Texto', motivo: 'Motivo', plazo: 'Plazo (semanas)', tipo: 'Tipo' };
+  Object.values(SECCIONES).forEach(sec => sec.campos.forEach(([k, l]) => { ETIQ[k] ||= l; }));
+  const mostrar = o => Object.entries(o || {}).filter(([k, v]) => v !== '' && v != null && typeof v !== 'object' && !OCULTAR.includes(k)).map(([k, v]) => `<span><i>${esc(ETIQ[k] || k)}:</i> ${esc(String(v).slice(0, 160))}</span>`).join('');
+  return `<div class="pila"><div class="card"><h3>Historial de cambios</h3><p class="sub">Nada se borra. Cada corrección o anulación queda aquí con fecha, autor y lo que decía antes.</p>
+  <ul class="hist">${ev.map(h => `<li><div><b>${esc(h.seccion)}</b> · ${esc(h.accion)} <small>${fStamp(h.fecha)} · ${esc(h.autor)}</small></div><div class="antes">${mostrar(h.antes) || '<span>—</span>'}</div></li>`).join('') || '<li class="sub">Sin cambios registrados.</li>'}</ul>
+  <p class="sub">Ficha creada el ${fStamp(p.creado)}.</p></div></div>`;
+}
+
+/* ---------- AJUSTES ---------- */
+function vistaAjustes() {
+  const c = S.config, fs = 'showDirectoryPicker' in window;
+  return `<header class="cab"><div><p class="eyebrow">Ajustes</p><h1>Tu consulta</h1></div></header><div class="pila">
+  <form class="card" data-cfg><h3>Identidad profesional</h3><p class="sub">Aparece en el menú y en el encabezado y la firma de cada informe.</p><div class="grid-campos">
+    ${campo(['nombre', 'Nombre completo'], c.nombre)}${campo(['titulo', 'Título'], c.titulo)}${campo(['registro', 'N° de registro en Superintendencia de Salud'], c.registro)}
+    ${campo(['telefono', 'Teléfono', 'tel'], c.telefono)}${campo(['email', 'Correo', 'email'], c.email)}${campo(['ciudad', 'Ciudad o comunas de atención'], c.ciudad)}</div>
+    <div class="acciones"><button class="btn">Guardar</button></div></form>
+  <div class="card"><h3>Respaldo automático</h3>
+    ${fs ? `<p class="sub">Elige una carpeta (te recomiendo una dentro de iCloud Drive o del Escritorio, que ya se sincroniza con iCloud). Cada cambio se guarda cifrado ahí, más una copia diaria en "respaldos-diarios".</p>
+    <p>${DIR ? `Carpeta vinculada: <b>${esc(DIR.name)}</b>${DIR_PENDIENTE ? ' · <span class="peor">falta permiso</span>' : ' · <span class="mejor">activa</span>'}` : '<span class="peor">Sin carpeta vinculada.</span>'}</p>
+    <div class="acciones izq"><button class="btn" data-act="elegir-carpeta">${DIR ? 'Cambiar carpeta' : 'Elegir carpeta'}</button>${DIR_PENDIENTE ? '<button class="btn sec" data-act="reconectar">Reconectar</button>' : ''}</div>`
+      : `<p class="sub">Este navegador no permite guardar en una carpeta automáticamente. Ábrela en Google Chrome para el respaldo automático, o descarga respaldos a mano.</p>`}
+    <div class="acciones izq"><button class="btn sec" data-act="exportar">Descargar respaldo ahora</button><label class="btn sec">Restaurar desde respaldo<input type="file" accept=".kine,application/json" hidden data-act="importar"></label></div>
+    <p class="sub">Los respaldos van cifrados con tu clave: sin la clave nadie puede leerlos, tampoco tú. Guarda tu clave en un lugar seguro.</p></div>
+  <div class="card"><h3>Sincronización entre Mac y iPhone</h3>
+    <p class="sub">Cada cambio viaja cifrado con tu clave a tu proyecto de Supabase y aparece solo en el otro equipo. Supabase guarda un sobre que no puede leer. Si editas en los dos sin internet, se juntan por registro: nada se pierde y lo que choque queda en el Historial.</p>
+    ${NUBE?.uid ? `<p>Conectada como <b>${esc(NUBE.email)}</b> · ${esc(textoNube())}${NUBE_DETALLE && NUBE_ESTADO !== 'ok' ? ` <small class="peor">(${esc(NUBE_DETALLE)})</small>` : ''}</p>
+    <div class="acciones izq"><button class="btn" data-act="sincronizar">Sincronizar ahora</button><button class="btn sec" data-act="conectar-nube">Volver a entrar</button><button class="btn sec" data-act="desconectar-nube">Desconectar este equipo</button></div>`
+      : `<p class="peor">Este equipo no está conectado.</p><div class="acciones izq"><button class="btn" data-act="conectar-nube">Conectar la nube</button></div>`}</div>
+  <div class="card"><h3>Seguridad</h3><p class="sub">La app se bloquea sola tras 20 minutos sin uso.</p><div class="acciones izq"><button class="btn sec" data-act="cambiar-clave">Cambiar clave</button><button class="btn sec" data-act="bloquear">Bloquear ahora</button></div></div>
+  <div class="card"><h3>Pacientes de ejemplo</h3><p class="sub">Tres pacientes ficticios para probar la app. Se pueden quitar cuando quieras (solo se quitan los marcados como ejemplo).</p>
+    <div class="acciones izq"><button class="btn sec" data-act="demo">Cargar ejemplos</button><button class="btn sec" data-act="quitar-demo">Quitar ejemplos</button></div></div>
+  <div class="card"><h3>Escalas y fuentes</h3><ul class="fuentes">${Object.values(SCALES).map(s => `<li><b>${esc(s.nombre)}</b><br><small>${esc(s.fuente)}</small></li>`).join('')}</ul></div></div>`;
+}
+
+/* ---------- datos de ejemplo (ficticios) ---------- */
+function cargarDemo() {
+  const hoy = todayISO(), d = n => addDays(hoy, n);
+  const mk = (datos, der, ev, cif, objs, plan, evas, extra) => {
+    const p = nuevoPaciente(); p.demo = true; Object.assign(p.datos, datos); Object.assign(p.derivacion, der); Object.assign(p.evaluacion, ev); Object.assign(p.cif, cif); Object.assign(p.plan, plan);
+    p.antecedentes.morbidos = 'Sin antecedentes relevantes (dato ficticio).'; p.farmacos.texto = 'Paracetamol 500 mg SOS (dato ficticio).';
+    p.objetivos = objs.map(([texto, plazo, estado, tipo]) => ({ id: uid(), texto, plazo, estado, tipo: tipo || 'específico' }));
+    S.pacientes.push(p);
+    evas.forEach(([dia, pre, post], i) => {
+      const cita = { id: uid(), pacienteId: p.id, fecha: d(dia), hora: ['09:00', '11:30', '16:00'][S.pacientes.length % 3], duracion: '60', lugar: '', estado: 'asistio', nota: '', historial: [] };
+      S.citas.push(cita);
+      S.sesiones.push({ id: uid(), pacienteId: p.id, citaId: cita.id, creado: nowISO(), autor: autor(), fecha: d(dia), hora: cita.hora, evaPre: String(pre), evaPost: String(post), s: i === 3 && extra.retroceso ? 'Refiere más dolor tras sobrecarga en la casa (ejemplo ficticio).' : 'Refiere menos dolor en actividades diarias (ejemplo ficticio).', o: 'Rango y fuerza registrados (ejemplo ficticio).', intervencion: 'Ejercicio terapéutico progresivo (ejemplo ficticio).', a: i === 3 && extra.retroceso ? 'Retroceso puntual asociado a sobrecarga.' : 'Progresa según lo esperado.', p: 'Progresar carga la próxima sesión.', historial: [] });
+    });
+    S.citas.push({ id: uid(), pacienteId: p.id, fecha: d(extra.prox), hora: '10:00', duracion: '60', lugar: '', estado: 'confirmada', nota: '', historial: [] });
+    extra.escalas.forEach(([tipo, dia, resp]) => S.escalas.push({ id: uid(), pacienteId: p.id, tipo, fecha: d(dia), creado: nowISO(), autor: autor(), respuestas: resp, resultado: SCALES[tipo].calc(resp) }));
+  };
+  const llenar = (ids, v) => Object.fromEntries(ids.map((id, i) => [id, String(Array.isArray(v) ? v[i % v.length] : v)]));
+  mk({ nombre: 'María Ejemplo Ficticia', rut: '11.111.111-1', nacimiento: '1968-04-12', sexo: 'Femenino', prevision: 'FONASA', direccion: 'Calle Ficticia 123', comuna: 'Ñuñoa', telefono: '+56 9 0000 0001' },
+    { medico: 'Médico Ficticio', especialidad: 'Traumatología', fecha: d(-30), diagnostico: 'Dolor de hombro derecho (diagnóstico ficticio de prueba)', indicacion: '10 sesiones' },
+    { fecha: d(-28), area: 'Hombro', eva: '7', motivo: '"Me duele el hombro al peinarme" (ejemplo ficticio).', hallazgos: 'Hallazgos de ejemplo.', funcion: 'Dificultad en AVD sobre la cabeza (ejemplo).' },
+    { estructura: 'dolor y disminución del rango de flexión de hombro derecho', actividad: 'peinarse, vestirse y alcanzar objetos en altura', participacion: 'tareas del hogar', contexto: 'vive con su familia, motivada (facilitador)', prosa: '' },
+    [['peinarse sin dolor mayor a 3/10', 6, 'en curso'], ['alcanzar un estante a la altura de los ojos con 1 kg', 4, 'logrado']],
+    { frecuencia: '2 sesiones por semana durante 5 semanas', intensidad: 'Dolor tolerado ≤ 4/10', tiempo: '60 minutos', tipo: 'Ejercicio terapéutico, educación' },
+    [[-26, 7, 6], [-22, 6, 5], [-19, 5, 4], [-15, 6, 5], [-12, 4, 3], [-8, 3, 3], [-5, 3, 2]],
+    { retroceso: true, prox: 2, escalas: [['spadi', -28, llenar([...SPADI_DOL.map((_, i) => 'd' + (i + 1)), ...SPADI_DIS.map((_, i) => 'f' + (i + 1))], [7, 6, 8, 5, 6])], ['spadi', -5, llenar([...SPADI_DOL.map((_, i) => 'd' + (i + 1)), ...SPADI_DIS.map((_, i) => 'f' + (i + 1))], [3, 2, 4, 2, 3])], ['pcs', -28, llenar([...Array(13)].map((_, i) => 'Ítem ' + (i + 1)), [2, 3, 2])], ['pcs', -5, llenar([...Array(13)].map((_, i) => 'Ítem ' + (i + 1)), [1, 1, 2])], ['psfs', -28, { act: [{ nombre: 'Peinarse', v: '3' }, { nombre: 'Colgar ropa', v: '2' }, { nombre: 'Ponerse una chaqueta', v: '4' }] }], ['psfs', -5, { act: [{ nombre: 'Peinarse', v: '7' }, { nombre: 'Colgar ropa', v: '6' }, { nombre: 'Ponerse una chaqueta', v: '8' }] }]] });
+  const koosIds = KOOS_SUBS.flatMap(([, pref, n]) => [...Array(n)].map((_, i) => pref + (i + 1)));
+  mk({ nombre: 'Juan Prueba Ficticio', rut: '22.222.222-2', nacimiento: '1955-09-30', sexo: 'Masculino', prevision: 'ISAPRE', direccion: 'Pasaje Ejemplo 45', comuna: 'Maipú' },
+    { medico: 'Médica Ficticia', especialidad: 'Fisiatría', fecha: d(-20), diagnostico: 'Dolor de rodilla izquierda (diagnóstico ficticio de prueba)', indicacion: '12 sesiones' },
+    { fecha: d(-18), area: 'Rodilla', eva: '6', motivo: '"Me cuesta subir escaleras" (ejemplo ficticio).' },
+    { estructura: 'dolor y debilidad de cuádriceps izquierdo', actividad: 'subir escaleras y caminar más de 15 minutos', participacion: 'paseos con su familia', contexto: 'vive en un segundo piso sin ascensor (barrera)', prosa: '' },
+    [['subir y bajar 12 peldaños sin apoyo de baranda con dolor ≤ 3/10', 8, 'en curso']],
+    { frecuencia: '2 sesiones por semana', intensidad: 'Esfuerzo moderado', tiempo: '60 minutos', tipo: 'Fortalecimiento progresivo' },
+    [[-16, 6, 5], [-12, 5, 5], [-9, 5, 4], [-5, 4, 3]],
+    { retroceso: false, prox: 1, escalas: [['koos', -18, llenar(koosIds, [2, 3, 2, 1])], ['koos', -5, llenar(koosIds, [1, 2, 1, 1])]] });
+  mk({ nombre: 'Rosa Demo Ficticia', rut: '33.333.333-3', nacimiento: '1980-01-20', sexo: 'Femenino', prevision: 'Particular', direccion: 'Avenida Prueba 900', comuna: 'Providencia' },
+    { medico: 'Médico Ficticio', especialidad: 'Medicina general', fecha: d(-6), diagnostico: 'Cervicalgia (diagnóstico ficticio de prueba)' },
+    { fecha: d(-4), area: 'Cuello', eva: '5', motivo: '"Me duele el cuello al trabajar en el computador" (ejemplo ficticio).' },
+    {}, [], { frecuencia: '1 sesión por semana' }, [[-4, 5, 4]],
+    { retroceso: false, prox: 0, escalas: [['ndi', -4, llenar(NDI_SEC.map((_, i) => 's' + (i + 1)), [2, 1, 2])]] });
+  S.pacientes.filter(p => p.demo).forEach(p => { if (!p.cif.prosa && p.cif.estructura) p.cif.prosa = prosaCIF(p, p.cif); });
+}
+function prosaCIF(p, c) {
+  const e = edad(p.datos.nacimiento), sexo = p.datos.sexo === 'Masculino' ? 'Paciente de sexo masculino' : p.datos.sexo === 'Femenino' ? 'Paciente de sexo femenino' : 'Paciente';
+  let t = `${sexo}${e != null ? ` de ${e} años` : ''}${p.derivacion.diagnostico ? `, con diagnóstico médico de ${p.derivacion.diagnostico.toLowerCase()}` : ''}`;
+  t += c.estructura ? `, que presenta a nivel de estructura y función corporal ${c.estructura}` : '';
+  t += c.actividad ? `, lo que le genera limitaciones en la actividad para ${c.actividad}` : '';
+  t += c.participacion ? ` y restricciones en la participación en ${c.participacion}` : '';
+  t += '.'; if (c.contexto) t += ` Como factores contextuales se consideran: ${c.contexto}.`;
+  return t;
+}
+
+/* ---------- eventos ---------- */
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'SELECT' || b.tagName === 'INPUT') return;
+  const a = b.dataset.act, id = b.dataset.id;
+  const acciones = {
+    'bloquear': bloquear,
+    'nueva-cita': () => dialogoCita(),
+    'cita-pac': () => { agendaDia = todayISO(); dialogoCita(id); },
+    'vista': () => { agendaVista = b.dataset.v; render(); },
+    'mover': () => { agendaDia = addDays(agendaDia, (+b.dataset.n) * (agendaVista === 'dia' ? 1 : 7)); render(); },
+    'hoy': () => { agendaDia = todayISO(); render(); },
+    'ir-dia': () => { agendaDia = b.dataset.d; agendaVista = 'dia'; render(); },
+    'evolucionar': () => { const c = S.citas.find(x => x.id === id); dialogoSesion(c.pacienteId, null, id); },
+    'nuevo-paciente': () => modal(`<h3>Nuevo paciente</h3><div class="grid-campos">${campo(['nombre', 'Nombre completo'])}${campo(['rut', 'RUT'])}${campo(['telefono', 'Teléfono', 'tel'])}${campo(['direccion', 'Dirección de atención'])}</div>`, d => {
+      if (!d.nombre.trim()) { toast('Falta el nombre'); return false; }
+      const p = nuevoPaciente(); Object.assign(p.datos, d); S.pacientes.push(p); save(); location.hash = `#/p/${p.id}/ficha`;
+    }),
+    'ver-altas': () => { verAltas = b.dataset.v === '1'; render(); },
+    'nueva-sesion': () => dialogoSesion(id),
+    'editar-sesion': () => { const s = S.sesiones.find(x => x.id === id); dialogoSesion(s.pacienteId, s); },
+    'anular-sesion': () => modal(`<h3>Anular sesión</h3><p class="sub">La sesión no se borra: queda tachada en la ficha y en el historial.</p>${campo(['motivo', 'Motivo de la anulación', 'textarea'])}`, d => {
+      if (!d.motivo.trim()) { toast('Escribe el motivo'); return false; }
+      S.sesiones.find(x => x.id === id).anulada = { fecha: nowISO(), autor: autor(), motivo: d.motivo }; save(); render();
+    }),
+    'aplicar-escala': () => dialogoEscala(id, b.dataset.k),
+    'anular-escala': () => modal(`<h3>Anular registro de escala</h3>${campo(['motivo', 'Motivo', 'textarea'])}`, d => { if (!d.motivo.trim()) return false; S.escalas.find(x => x.id === id).anulada = { fecha: nowISO(), autor: autor(), motivo: d.motivo }; save(); render(); }),
+    'anular-obj': () => modal(`<h3>Anular objetivo</h3>${campo(['motivo', 'Motivo (ej.: se replantea)', 'textarea'])}`, d => { if (!d.motivo.trim()) return false; const p = pac(b.dataset.pac), o = p.objetivos.find(x => x.id === id); registrar(p, 'Objetivo', { ...o }, 'anulación'); o.anulado = { fecha: nowISO(), motivo: d.motivo }; save(); render(); }),
+    'generar-cif': () => { const f = b.closest('form'), d = Object.fromEntries(new FormData(f)); f.prosa.value = prosaCIF(pac(f.closest('[data-pac]').dataset.pac), d); },
+    'dar-alta': () => { const p = pac(id); if (!p.alta.fecha) { toast('Primero completa la fecha y el motivo del alta y guarda'); return; } registrar(p, 'Estado', { estado: p.estado }, 'alta'); p.estado = 'alta'; save(); render(); toast('Paciente dado de alta'); },
+    'reabrir': () => { const p = pac(id); registrar(p, 'Estado', { estado: p.estado }, 'reapertura'); p.estado = 'activo'; save(); render(); },
+    'texto-auto': () => { const p = pac(id); registrar(p, 'Informe ' + b.dataset.k, { ...p.informes[b.dataset.k] }, 'vuelve a texto automático'); delete p.informes[b.dataset.k]; save(); render(); },
+    'elegir-carpeta': elegirCarpeta,
+    'reconectar': reconectar,
+    'exportar': exportar,
+    'cambiar-clave': cambiarClave,
+    'conectar-nube': dialogoConectarNube,
+    'desconectar-nube': () => modal('<h3>Desconectar este equipo</h3><p class="sub">Deja de sincronizar aquí. No se borra nada: ni en este equipo ni en la nube.</p>', desconectarNube),
+    'sincronizar': () => sincronizar(),
+    'clave-nube': dialogoClaveNube,
+    'entrada-nube': entradaDesdeNube,
+    'demo': () => { if (S.pacientes.some(p => p.demo)) { toast('Los ejemplos ya están cargados'); return; } cargarDemo(); save(); location.hash = '#/pacientes'; render(); toast('Ejemplos cargados'); },
+    'quitar-demo': () => { const ids = S.pacientes.filter(p => p.demo).map(p => p.id); S.pacientes = S.pacientes.filter(p => !p.demo); for (const k of ['sesiones', 'escalas', 'citas']) S[k] = S[k].filter(x => !ids.includes(x.pacienteId)); save(); render(); toast('Ejemplos quitados'); },
+  };
+  if (acciones[a]) { e.preventDefault(); acciones[a](); }
+});
+document.addEventListener('change', e => {
+  const t = e.target, a = t.dataset.act;
+  if (a === 'estado-cita') { const c = S.citas.find(x => x.id === t.dataset.id); registrar(c, 'Cita', { estado: ESTADOS[c.estado] }, 'cambio de estado'); c.estado = t.value; save(); render(); }
+  if (a === 'estado-obj') { const p = pac(t.dataset.pac), o = p.objetivos.find(x => x.id === t.dataset.id); registrar(p, 'Objetivo', { texto: o.texto, estado: o.estado }, 'cambio de estado'); o.estado = t.value; save(); render(); }
+  if (a === 'fecha-agenda') { agendaDia = t.value || todayISO(); render(); }
+  if (a === 'importar' && t.files[0]) importar(t.files[0]);
+});
+document.addEventListener('focusout', e => {
+  const t = e.target; if (!t.dataset?.inf) return;
+  const [id, tipo, campoInf] = t.dataset.inf.split('|'), p = pac(id), txt = t.innerText.trim();
+  ((p.informes ||= {})[tipo] ||= {});
+  if (p.informes[tipo][campoInf] !== txt) { if (p.informes[tipo][campoInf] != null) registrar(p, 'Informe ' + tipo, { [campoInf]: p.informes[tipo][campoInf] }); p.informes[tipo][campoInf] = txt; save(); }
+});
+document.addEventListener('input', e => { if (e.target.dataset.act === 'filtro') { filtro = e.target.value; const pos = e.target.selectionStart; render(); const i = $('[data-act="filtro"]'); i.focus(); i.setSelectionRange(pos, pos); } });
+document.addEventListener('submit', e => {
+  const f = e.target;
+  if (f.dataset.sec) { e.preventDefault(); guardarSeccion(pac(f.closest('[data-pac]').dataset.pac), f.dataset.sec, f); }
+  else if (f.dataset.cfg !== undefined) { e.preventDefault(); Object.assign(S.config, Object.fromEntries(new FormData(f))); save(); render(); toast('Guardado'); }
+  else if (f.dataset.actForm === 'nuevo-obj') { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const p = pac(f.dataset.pac); p.objetivos.push({ id: uid(), creado: nowISO(), texto: d.texto.trim().replace(/\.$/, ''), plazo: d.plazo, tipo: d.tipo, estado: 'en curso' }); save(); render(); }
+});
+
+/* ---------- carpeta, respaldo, clave ---------- */
+let DIR_PENDIENTE = false;
+async function elegirCarpeta() {
+  try { const h = await window.showDirectoryPicker({ id: 'consulta-kine', mode: 'readwrite', startIn: 'documents' }); DIR = h; DIR_PENDIENTE = false; await idb.set('dir', h); await guardarYa(); render(); toast('Respaldo automático activado'); }
+  catch (e) { if (e.name !== 'AbortError') toast('No se pudo usar esa carpeta'); }
+}
+async function reconectar() { if (!DIR) return; DIR_PENDIENTE = (await DIR.requestPermission({ mode: 'readwrite' })) !== 'granted'; if (!DIR_PENDIENTE) await guardarYa(); render(); }
+async function exportar() { const sobre = await sellar(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(sobre)], { type: 'application/json' })); a.download = `consulta-kine-${todayISO()}.kine`; a.click(); }
+async function importar(file) {
+  let sobre; try { sobre = JSON.parse(await file.text()); if (sobre.app !== 'consulta-kine') throw 0; } catch { toast('Ese archivo no es un respaldo de la app'); return; }
+  modal(`<h3>Restaurar respaldo</h3><p class="sub">Respaldo del ${fStamp(sobre.guardado)} · ${KEY && NUBE?.uid ? '<b>Se suma a tus fichas actuales; no se borra nada.</b>' : '<b>Reemplaza lo que hay ahora en este equipo.</b>'} Antes se descarga una copia de lo actual, por si acaso.</p>${campo(['clave', 'Clave del respaldo', 'password'])}`, async d => {
+    let r; try { r = await abrirSobre(sobre, d.clave); } catch { toast('Clave incorrecta'); return false; }
+    if (KEY && NUBE?.uid) {   // con la nube conectada no se reemplaza nada: el respaldo se suma (lo que choque queda en el Historial)
+      await exportar(); const { estado } = fusionar(S, r.data, {}); estado.meta = S.meta; S = estado; await guardarYa(); render(); toast('Respaldo sumado a tus fichas, sin borrar nada'); return;
+    }
+    try { if (KEY) await exportar(); S = r.data; KEY = r.key; SALT = r.salt; await guardarYa(); if (!location.hash) location.hash = '#/agenda'; reiniciarInactivo(); render(); toast('Respaldo restaurado'); }
+    catch { toast('Clave incorrecta'); return false; }
+  });
+}
+function cambiarClave() {
+  modal(`<h3>Cambiar clave</h3>${campo(['actual', 'Clave actual', 'password'])}${campo(['nueva', 'Clave nueva (mínimo 8 caracteres)', 'password'])}${campo(['repite', 'Repite la clave nueva', 'password'])}`, async d => {
+    try { await abrirSobre(await idb.get('vault'), d.actual); } catch { toast('La clave actual no es correcta'); return false; }
+    if (d.nueva.length < 8 || d.nueva !== d.repite) { toast('Las claves nuevas no coinciden o son muy cortas'); return false; }
+    SALT = crypto.getRandomValues(new Uint8Array(16)); KEY = await deriveKey(d.nueva, SALT); await guardarYa(); toast('Clave cambiada. Ojo: los respaldos anteriores siguen abriéndose con la clave antigua.');
+  });
+}
+
+/* ---------- sincronización con la nube (Supabase), cifrada de extremo a extremo ----------
+   A Supabase solo viaja el mismo sobre cifrado que se guarda en este equipo ({app, v, iter, salt, iv, ct, guardado}).
+   La clave de cifrado nunca sale del equipo. Se habla con Supabase directo con fetch (sin librerías de terceros). */
+const COLS = ['pacientes', 'sesiones', 'escalas', 'citas'];
+let NUBE = null;            // { url, key, email, uid, refresh, version, ultima } guardado en IndexedDB ('nube')
+let NUBE_TOKEN = null, NUBE_EXP = 0, NUBE_ESTADO = 'off', NUBE_DETALLE = '', NUBE_OCUPADA = false, NUBE_OTRA = false;
+let nubeTimer = null, NUBE_RENDER_PEND = false;
+
+// huella corta de un texto (cyrb53): sirve para saber si un registro cambió desde la última sincronización
+function huella(str) { let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36); }
+function huellas(st) { const h = { config: huella(JSON.stringify(st.config)) }; for (const c of COLS) for (const r of st[c] || []) h[c + ':' + r.id] = huella(JSON.stringify(r)); return h; }
+const huellaTotal = st => huella(JSON.stringify(huellas(st)));
+// momento del último cambio de un registro: la fecha más nueva que aparece dentro (creado, historial, anulación…)
+function ultimoCambio(r) { let m = ''; for (const x of JSON.stringify(r).matchAll(/"(?:fecha|creado)":"(\d{4}-\d\d-\d\dT[^"]+)"/g)) if (x[1] > m) m = x[1]; return m; }
+const sinHist = r => { const c = structuredClone(r); delete c.historial; return c; };
+
+/* Fusión por registro con la última versión común (base): nada se pierde.
+   - Cambió solo un lado: gana ese lado.
+   - Cambiaron los dos: gana el cambio más reciente; el otro queda completo en el historial del registro
+     ("conflicto entre equipos") y se juntan los historiales y los objetivos de ambos. */
+function fusionar(local, remoto, base) {
+  const out = structuredClone(local); let conflictos = 0;
+  const unir = (k, L, R, etiqueta) => {
+    if (L && R) {
+      const hL = huella(JSON.stringify(L)), hR = huella(JSON.stringify(R));
+      if (hL === hR || base[k] === hR) return L;
+      if (base[k] === hL) return R;
+      conflictos++;
+      const [gana, pierde] = ultimoCambio(R) > ultimoCambio(L) ? [R, L] : [L, R];
+      const m = structuredClone(gana);
+      if (Array.isArray(L.historial) || Array.isArray(R.historial)) {
+        const vistos = new Set(), hist = [];
+        for (const h of [...(L.historial || []), ...(R.historial || [])]) { const s = JSON.stringify(h); if (!vistos.has(s)) { vistos.add(s); hist.push(h); } }
+        hist.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+        m.historial = hist;
+      }
+      if (Array.isArray(L.objetivos) && Array.isArray(R.objetivos)) { const ids = new Set(m.objetivos.map(o => o.id)); for (const o of pierde.objetivos) if (!ids.has(o.id)) m.objetivos.push(o); }
+      (m.historial ||= []).push({ fecha: nowISO(), autor: 'Sincronización', seccion: etiqueta, accion: 'conflicto entre equipos', antes: sinHist(pierde) });
+      return m;
+    }
+    const solo = L || R, h = huella(JSON.stringify(solo));
+    if (base[k] && base[k] === h) return null;  // el otro equipo lo quitó (solo pasa con los pacientes de ejemplo) y aquí no cambió
+    return solo;                                  // registro nuevo, o cambiado aquí: se conserva
+  };
+  out.config = unir('config', local.config, remoto.config, 'Ajustes') || local.config;
+  for (const c of COLS) {
+    const mL = new Map((local[c] || []).map(r => [r.id, r])), mR = new Map((remoto[c] || []).map(r => [r.id, r]));
+    const ids = [...mL.keys(), ...[...mR.keys()].filter(id => !mL.has(id))];
+    out[c] = ids.map(id => unir(c + ':' + id, mL.get(id), mR.get(id), { pacientes: 'Ficha', sesiones: 'Sesión', escalas: 'Escala', citas: 'Cita' }[c])).filter(Boolean);
+  }
+  return { estado: out, conflictos };
+}
+
+/* --- llamadas a Supabase --- */
+async function nubeFetch(ruta, opt = {}, conToken = true) {
+  const h = { apikey: NUBE.key, 'Content-Type': 'application/json', ...(opt.headers || {}) };
+  if (conToken) h.Authorization = 'Bearer ' + await nubeToken();
+  let r;
+  try { r = await fetch(NUBE.url + ruta, { ...opt, headers: h }); }
+  catch (e) { const err = new Error(navigator.onLine === false ? 'offline' : 'sin-respuesta'); throw err; }
+  if (r.status === 401 && conToken && !opt._reintento) { NUBE_TOKEN = null; return nubeFetch(ruta, { ...opt, _reintento: true }, true); }
+  if (!r.ok) { const t = await r.text().catch(() => ''); const err = new Error(r.status >= 500 ? 'sin-respuesta' : r.status === 401 || r.status === 400 ? 'login' : 'error'); err.detalle = `${r.status} ${t.slice(0, 160)}`; throw err; }
+  return r.status === 204 ? null : r.json();
+}
+async function nubeLogin(email, password) {
+  const j = await nubeFetch('/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email, password }) }, false);
+  return tomarSesion(j);
+}
+async function tomarSesion(j) {
+  NUBE_TOKEN = j.access_token; NUBE_EXP = Date.now() + (j.expires_in || 3600) * 1000; NUBE.refresh = j.refresh_token; NUBE.uid = j.user?.id || NUBE.uid;
+  await idb.set('nube', NUBE);
+}
+async function nubeToken() {
+  if (NUBE_TOKEN && Date.now() < NUBE_EXP - 60000) return NUBE_TOKEN;
+  if (!NUBE.refresh) { const e = new Error('login'); throw e; }
+  const j = await nubeFetch('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: JSON.stringify({ refresh_token: NUBE.refresh }) }, false);
+  await tomarSesion(j); return NUBE_TOKEN;
+}
+const nubeLeer = async () => (await nubeFetch(`/rest/v1/bovedas?select=sobre,version&user_id=eq.${NUBE.uid}`))[0] || null;
+const nubeVersion = async () => (await nubeFetch(`/rest/v1/bovedas?select=version&user_id=eq.${NUBE.uid}`))[0]?.version ?? null;
+async function nubeEscribir(sobre, version) {
+  const pref = { Prefer: 'return=representation' };
+  if (version == null) return (await nubeFetch('/rest/v1/bovedas', { method: 'POST', headers: pref, body: JSON.stringify({ user_id: NUBE.uid, sobre, version: 1 }) }))[0]?.version ?? null;
+  // solo se escribe si nadie más escribió desde que se leyó (si no, se vuelve a leer y a fusionar)
+  return (await nubeFetch(`/rest/v1/bovedas?user_id=eq.${NUBE.uid}&version=eq.${version}`, { method: 'PATCH', headers: pref, body: JSON.stringify({ sobre, version: version + 1, actualizado: nowISO() }) }))[0]?.version ?? null;
+}
+
+/* --- ciclo de sincronización --- */
+function programarNube(ms = 2500) { if (!NUBE?.uid || !KEY) return; clearTimeout(nubeTimer); nubeTimer = setTimeout(sincronizar, ms); }
+function estadoNube(e, detalle = '') { NUBE_ESTADO = e; NUBE_DETALLE = detalle; const el = $('#nube'); if (el) { el.dataset.s = e; el.textContent = textoNube(); } const bm = $('.barra-movil span'); if (bm) bm.textContent = textoNube(); const b = $('#banners'); if (b) b.innerHTML = banners(); }
+function textoNube() {
+  if (!NUBE?.uid) return 'Nube: no conectada';
+  return { ok: 'Sincronizado ' + (NUBE.ultima ? new Date(NUBE.ultima).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) : ''), sync: 'Sincronizando…', offline: 'Sin internet: se sincroniza al volver', caida: 'La nube no responde', login: 'Nube: vuelve a conectar', clave: 'Nube con otra clave', error: 'Error de la nube', off: 'Nube: conectando…' }[NUBE_ESTADO] || '';
+}
+async function sincronizar(opc = {}) {
+  if (!NUBE?.uid || !KEY || NUBE_OCUPADA) return;
+  if (saveTimer) { programarNube(1500); return; }                       // primero se termina de guardar lo local
+  if ($('.modal-bg') && !opc.claveNube) { programarNube(4000); return; }  // no se toca nada mientras hay una ventana de edición abierta
+  NUBE_OCUPADA = true; clearTimeout(nubeTimer); estadoNube('sync');
+  try {
+    for (let intento = 0; intento < 4; intento++) {
+      const fila = await nubeLeer();
+      const base = (await idb.get('nube-base')) || {};
+      let cambios = false, hNube = base;
+      if (fila && fila.version !== NUBE.version) {
+        if (fila.sobre.salt !== b64(SALT) && !opc.claveNube) { NUBE_OTRA = true; estadoNube('clave'); return; }
+        let remoto;
+        if (fila.sobre.salt !== b64(SALT)) { const r = await abrirSobre(fila.sobre, opc.claveNube); KEY = r.key; SALT = r.salt; remoto = r.data; }   // se adopta la clave de la nube
+        else { const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(fila.sobre.iv) }, KEY, unb64(fila.sobre.ct)); remoto = JSON.parse(dec.decode(pt)); }
+        NUBE_OTRA = false; hNube = huellas(remoto);
+        // la fusión y el reemplazo van seguidos, sin esperas, para no pisar lo que se escriba mientras tanto
+        const antes = huellaTotal(S), { estado, conflictos } = fusionar(S, remoto, base);
+        estado.meta = S.meta; S = estado; cambios = huellaTotal(S) !== antes;
+        if (conflictos) toast(`${conflictos} registro(s) editados en los dos equipos: quedó la versión más reciente y la otra en el Historial.`);
+      }
+      const hLocal = huellas(S);
+      const igualNube = fila && JSON.stringify(hLocal) === JSON.stringify(hNube);   // lo de aquí ya es igual a la nube
+      let version = fila?.version ?? null;
+      if (!igualNube || (fila && fila.sobre.salt !== b64(SALT))) {
+        const sobre = await sellar();
+        version = await nubeEscribir(sobre, fila ? fila.version : null);
+        if (version == null) continue;                                     // otro equipo escribió justo antes: se repite
+      }
+      NUBE.version = version; NUBE.ultima = nowISO();
+      await idb.set('nube', NUBE); await idb.set('nube-base', hLocal);
+      if (cambios) { await guardarLocal(); avisarCambios(); }
+      estadoNube('ok'); return;
+    }
+    estadoNube('error', 'Demasiados cambios seguidos; se reintenta en un momento.'); programarNube(15000);
+  } catch (e) {
+    const m = e.message;
+    estadoNube({ offline: 'offline', 'sin-respuesta': 'caida', login: 'login' }[m] || 'error', e.detalle || m);
+    if (m === 'offline' || m === 'sin-respuesta') programarNube(60000);
+    console.warn('nube', e);
+  } finally { NUBE_OCUPADA = false; }
+}
+function avisarCambios() {
+  const a = document.activeElement, escribiendo = $('.modal-bg') || (a && (a.matches('input,textarea,select,[contenteditable]')) && a.closest('#app'));
+  if (escribiendo) { NUBE_RENDER_PEND = true; toast('Llegaron cambios del otro equipo'); }
+  else render();
+}
+// cada minuto, si la app está abierta, se pregunta solo el número de versión (consulta muy liviana)
+setInterval(async () => {
+  if (!NUBE?.uid || !KEY || document.hidden || NUBE_OCUPADA || NUBE_ESTADO === 'clave') return;
+  try { const v = await nubeVersion(); if (v !== NUBE.version) sincronizar(); else if (NUBE_ESTADO !== 'ok' && NUBE_ESTADO !== 'sync') sincronizar(); }
+  catch (e) { estadoNube(e.message === 'offline' ? 'offline' : e.message === 'login' ? 'login' : 'caida', e.detalle || e.message); }
+}, 60000);
+window.addEventListener('online', () => programarNube(500));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) programarNube(300); });
+
+const limpiarUrl = u => (u || '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
+function formNube(conClave) {
+  return `${campo(['url', 'Project URL de Supabase (https://…supabase.co)', 'url'], NUBE?.url || '')}${campo(['key', 'Clave pública (anon o publishable)'], NUBE?.key || '')}
+  ${campo(['email', 'Correo de tu usuario en Supabase', 'email'], NUBE?.email || '')}${campo(['password', 'Contraseña de ese usuario de Supabase', 'password'])}
+  ${conClave ? campo(['clave', 'Tu clave de la app (la que cifra las fichas)', 'password']) : ''}`;
+}
+async function conectarNube(d) {
+  NUBE = { url: limpiarUrl(d.url), key: d.key.trim(), email: d.email.trim(), version: null, ultima: null };
+  if (!/^(https:\/\/.+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/.test(NUBE.url) || !NUBE.key) throw new Error('datos');
+  await nubeLogin(NUBE.email, d.password);
+}
+function dialogoConectarNube() {
+  modal(`<h3>Conectar la nube</h3><p class="sub">Copia los datos desde Supabase (te los dejé en la guía). Solo viaja el sobre cifrado: Supabase no puede leer las fichas.</p>${formNube(false)}`, async d => {
+    const prev = NUBE;
+    try {
+      await conectarNube(d);
+      if (prev?.uid && prev.url === NUBE.url && prev.uid === NUBE.uid) { NUBE.version = prev.version; NUBE.ultima = prev.ultima; }  // solo volvió a entrar: se mantiene la base
+      else await idb.set('nube-base', {});
+      await idb.set('nube', NUBE); await sincronizar(); render(); toast('Nube conectada');
+    }
+    catch (e) { NUBE = prev; toast(e.message === 'datos' ? 'Revisa la URL y la clave pública' : e.message === 'login' ? 'Correo o contraseña de Supabase incorrectos' : 'No se pudo conectar: ' + (e.detalle || e.message)); return false; }
+  });
+}
+function dialogoClaveNube() {
+  modal(`<h3>La nube tiene otra clave</h3><p class="sub">Las fichas de la nube se cifraron con otra clave (por ejemplo, la cambiaste en el otro equipo). Escríbela: se juntan las fichas de los dos lados y <b>desde ahora este equipo también se abre con esa clave</b>.</p>${campo(['clave', 'Clave de la nube', 'password'])}`, async d => {
+    try { await abrirSobre((await nubeLeer()).sobre, d.clave); } catch { toast('Esa no es la clave de la nube'); return false; }
+    await sincronizar({ claveNube: d.clave }); await guardarLocal(); render(); toast('Listo: fichas juntas y clave actualizada');
+  });
+}
+async function desconectarNube() { NUBE = null; NUBE_TOKEN = null; await idb.set('nube', null); await idb.set('nube-base', {}); estadoNube('off'); render(); toast('Este equipo dejó de sincronizar. No se borró nada.'); }
+
+/* ---------- entrada: crear clave o desbloquear ---------- */
+async function bloquear() { if (saveTimer) { clearTimeout(saveTimer); await guardarYa(); } clearTimeout(nubeTimer); KEY = null; S = null; pantallaEntrada(); }
+let inactivo; const reiniciarInactivo = () => { clearTimeout(inactivo); if (KEY) inactivo = setTimeout(bloquear, 20 * 60 * 1000); };
+['click', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, reiniciarInactivo, { passive: true }));
+
+async function pantallaEntrada() {
+  document.body.className = 'modo-entrada';
+  const vault = await idb.get('vault');
+  $('#app').innerHTML = `<div class="entrada"><div class="entrada-card">${monograma('')}
+    <h1>Consulta Kine</h1>
+    ${vault ? `<p>Ingresa tu clave para abrir las fichas.</p><form id="f-entrada"><input type="password" name="clave" placeholder="Clave" autocomplete="current-password" required autofocus><button class="btn">Abrir</button><p class="error" id="err"></p></form>`
+      : `<p>Primera vez: crea tu clave. Con ella se cifran todas las fichas en este equipo.</p><form id="f-entrada" data-nuevo>
+        <input name="nombre" placeholder="Tu nombre completo" required><input type="password" name="clave" placeholder="Clave (mínimo 8 caracteres)" minlength="8" required autocomplete="new-password"><input type="password" name="repite" placeholder="Repite la clave" required autocomplete="new-password">
+        <p class="aviso">Si olvidas la clave, los datos no se pueden recuperar. Anótala en un lugar seguro.</p><button class="btn">Crear mi consulta</button><p class="error" id="err"></p></form>
+        <div class="otras"><p>¿Ya usas la app en otro equipo?</p><button class="btn sec" data-act="entrada-nube">Traer mis fichas desde la nube</button><label class="btn sec">Restaurar desde un respaldo<input type="file" accept=".kine,application/json" hidden data-act="importar"></label></div>`}
+    <small class="pie">Las fichas se guardan cifradas en este equipo${NUBE?.uid ? ' y en tu nube' : ''}.</small></div></div>`;
+  $('#f-entrada').onsubmit = async e => {
+    e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); const err = $('#err');
+    // el permiso de la carpeta debe pedirse dentro del clic
+    if (DIR) { try { DIR_PENDIENTE = (await DIR.requestPermission({ mode: 'readwrite' })) !== 'granted'; } catch { DIR_PENDIENTE = true; } }
+    err.textContent = 'Abriendo…';
+    if (e.target.dataset.nuevo !== undefined) {
+      if (d.clave !== d.repite) { err.textContent = 'Las claves no coinciden.'; return; }
+      SALT = crypto.getRandomValues(new Uint8Array(16)); KEY = await deriveKey(d.clave, SALT); S = estadoVacio(d.nombre.trim()); await guardarYa();
+    } else {
+      try { const r = await abrirSobre(vault, d.clave); KEY = r.key; SALT = r.salt; S = r.data; } catch { err.textContent = 'Clave incorrecta.'; return; }
+    }
+    if (!location.hash) location.hash = '#/agenda';
+    reiniciarInactivo(); render(); programarNube(300);
+  };
+}
+function entradaDesdeNube() {
+  modal(`<h3>Traer mis fichas desde la nube</h3><p class="sub">Para un equipo nuevo (por ejemplo, el iPhone). Usa los mismos datos de Supabase y la misma clave de la app que en tu Mac.</p>${formNube(true)}`, async d => {
+    try {
+      await conectarNube(d);
+      const fila = await nubeLeer(); if (!fila) { toast('La nube está vacía: conéctala primero desde el Mac'); NUBE = null; return false; }
+      let r; try { r = await abrirSobre(fila.sobre, d.clave); } catch { toast('La clave de la app no abre esas fichas'); NUBE = null; return false; }
+      S = r.data; KEY = r.key; SALT = r.salt; NUBE.version = fila.version; NUBE.ultima = nowISO();
+      await guardarLocal(); await idb.set('nube', NUBE); await idb.set('nube-base', huellas(S)); estadoNube('ok');
+      location.hash = '#/agenda'; reiniciarInactivo(); render(); toast('Fichas traídas desde la nube');
+    } catch (e) { NUBE = null; toast(e.message === 'datos' ? 'Revisa la URL y la clave pública' : e.message === 'login' ? 'Correo o contraseña de Supabase incorrectos' : 'No se pudo conectar: ' + (e.detalle || e.message)); return false; }
+  });
+}
+
+(async function iniciar() {
+  if (!window.crypto?.subtle) { $('#app').innerHTML = '<p style="padding:2rem">Abre la app en Google Chrome o Safari actualizado.</p>'; return; }
+  await idb.open();
+  DIR = (await idb.get('dir')) || null;
+  NUBE = (await idb.get('nube')) || null;
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) navigator.serviceWorker.register('sw.js').catch(e => console.warn('sw', e));
+  if (DIR) { try { DIR_PENDIENTE = (await DIR.queryPermission({ mode: 'readwrite' })) !== 'granted'; } catch { DIR_PENDIENTE = true; } }
+  pantallaEntrada();
+})();
+document.addEventListener('visibilitychange', () => { if (document.hidden && saveTimer && KEY) { clearTimeout(saveTimer); guardarYa(); } });
+window.addEventListener('beforeunload', e => { if (saveTimer && KEY) { clearTimeout(saveTimer); guardarYa(); e.preventDefault(); e.returnValue = ''; } });
