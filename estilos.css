@@ -274,6 +274,38 @@ body.modo-entrada{background:radial-gradient(1200px 600px at 20% -10%,#26C6DA 0%
   .pd:nth-child(3){display:none}
 }
 
+
+/* operativos */
+.op-tit{margin:1.4rem 0 .6rem}
+.cita.op .op-monto{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;text-align:right;min-width:92px}
+.cita.op .op-monto b{font-size:1.15rem;color:var(--tinta)} .cita.op .op-monto small{color:var(--suave);font-size:.75rem}
+.cita.op .op-monto b.gas{color:var(--peor)}
+.cita.est-op-agendado{border-left-color:var(--p4)} .cita.est-op-realizado{border-left-color:var(--peor)}
+.cita.est-op-pagado{border-left-color:var(--mejor)} .cita.est-op-cancelado,.cita.est-op-anulado{border-left-color:var(--linea);opacity:.6}
+.cita.est-op-anulado .nombre,.cita.est-op-anulado .op-monto b{text-decoration:line-through}
+.cita.gasto{border-left-color:var(--peor)}
+.op-agenda{text-decoration:none;color:inherit;border-left-color:#5E35B1;background:linear-gradient(90deg,#F3EFFB,var(--blanco) 40%)} .op-agenda .hora b{color:#5E35B1}
+.chip-op{background:#EDE7F6!important;color:#4527A0!important}
+.op-barras{display:flex;flex-direction:column;gap:.35rem;margin:.6rem 0 .2rem}
+.op-barra{display:grid;grid-template-columns:3.2rem 1fr 6.5rem;align-items:center;gap:.7rem;background:none;border:0;font:inherit;padding:.3rem .4rem;border-radius:10px;cursor:pointer;text-align:left;color:var(--tinta)}
+.op-barra:hover{background:var(--fondo)} .op-barra.on{background:var(--p3)}
+.op-mes{font-weight:700;text-transform:capitalize;color:var(--suave);font-size:.85rem}
+.op-pista{display:flex;flex-direction:column;gap:3px}
+.op-pista i{display:block;height:9px;border-radius:99px}
+.op-pista i.ing,.pt.ing{background:linear-gradient(90deg,var(--p),var(--p2))} .op-pista i.gas,.pt.gas{background:var(--peor);opacity:.75}
+.pt{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px}
+.op-neto{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.op-kpi{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:.35rem}
+.op-kpi label{display:flex;gap:.5rem;align-items:center;font-weight:500}
+.op-kpi input{width:auto}
+#op-calc{background:var(--p3);padding:.6rem .8rem;border-radius:10px;margin-top:.8rem}
+@media (max-width:760px){
+  .cita.op{flex-wrap:wrap} .cita.op .op-monto{flex-direction:row;gap:.5rem;align-items:baseline;width:100%;justify-content:flex-start}
+  .op-barra{grid-template-columns:2.6rem 1fr 5.6rem}
+  .op-kpis .kpi:last-child{grid-column:1/-1}
+  .lado nav a{padding:.4rem .5rem}
+}
+
 /* impresión del informe */
 @media print{
   @page{size:A4;margin:14mm}

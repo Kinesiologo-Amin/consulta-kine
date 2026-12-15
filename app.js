@@ -87,7 +87,7 @@ function setSaved(estado) {
 
 /* ---------- modelo de datos ---------- */
 function estadoVacio(nombre) {
-  return { meta: { version: 1, creado: nowISO() }, config: { nombre: nombre || '', titulo: 'Kinesiólogo', registro: '', telefono: '', email: '', ciudad: '' }, pacientes: [], sesiones: [], escalas: [], citas: [] };
+  return { meta: { version: 1, creado: nowISO() }, config: { nombre: nombre || '', titulo: 'Kinesiólogo', registro: '', telefono: '', email: '', ciudad: '' }, pacientes: [], sesiones: [], escalas: [], citas: [], operativos: [], gastos: [] };
 }
 function nuevoPaciente() {
   return {
@@ -310,16 +310,18 @@ let agendaDia = todayISO(), agendaVista = 'dia';
 
 function render() {
   if (!S) return;
+  S.operativos ||= []; S.gastos ||= [];
   const [r, id, tab] = route();
   if (r === 'informe') { document.body.className = 'modo-informe'; $('#app').innerHTML = vistaInforme(id, tab); return; }
   document.body.className = '';
   const c = S.config;
-  const nav = [['agenda', 'Agenda', 'M7 3v2M17 3v2M4 8h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z'], ['pacientes', 'Pacientes', 'M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM21 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8'], ['ajustes', 'Ajustes', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z']];
+  const nav = [['agenda', 'Agenda', 'M7 3v2M17 3v2M4 8h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z'], ['pacientes', 'Pacientes', 'M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM21 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8'], ['operativos', 'Operativos', 'M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M4 7h16a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a1 1 0 0 1 1-1ZM3 12h18M12 11v3'], ['ajustes', 'Ajustes', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z']];
   const activo = r === 'p' ? 'pacientes' : r;
   let cuerpo = '';
   if (r === 'agenda') cuerpo = vistaAgenda();
   else if (r === 'pacientes') cuerpo = vistaPacientes();
   else if (r === 'p') cuerpo = vistaPaciente(id, tab || 'resumen');
+  else if (r === 'operativos') cuerpo = vistaOperativos();
   else if (r === 'ajustes') cuerpo = vistaAjustes();
   $('#app').innerHTML = `
   <aside class="lado">
@@ -339,6 +341,7 @@ function banners() {
     else if (NUBE_ESTADO === 'clave') h += `<div class="banner"><span>Las fichas de la nube están cifradas con otra clave.</span><button class="btn mini" data-act="clave-nube">Escribir esa clave</button></div>`;
     else if (NUBE.ultima && Date.now() - new Date(NUBE.ultima) > 5 * 864e5) h += `<div class="banner suave"><span>Hace más de 5 días que no se sincroniza. Si el proyecto de Supabase queda una semana sin uso, se pausa.</span><button class="btn mini sec" data-act="sincronizar">Sincronizar ahora</button></div>`;
   }
+  h += avisoPago();
   if (DIR_PENDIENTE) h += `<div class="banner"><span>La carpeta de respaldo necesita tu permiso otra vez.</span><button class="btn mini" data-act="reconectar">Reconectar respaldo</button></div>`;
   else if (!DIR && 'showDirectoryPicker' in window) h += `<div class="banner suave"><span>Activa el respaldo automático en una carpeta de tu Mac (iCloud).</span><a class="btn mini sec" href="#/ajustes">Configurar</a></div>`;
   return h;
@@ -351,11 +354,13 @@ function vistaAgenda() {
   const lunes = addDays(agendaDia, -((dObj(agendaDia).getDay() + 6) % 7));
   const dias = agendaVista === 'dia' ? [agendaDia] : [...Array(7)].map((_, i) => addDays(lunes, i));
   const citasDia = d => S.citas.filter(c => c.fecha === d).sort((a, b) => a.hora.localeCompare(b.hora));
+  const opsDia = d => (S.operativos || []).filter(o => o.fecha === d && !o.anulado && o.estado !== 'cancelado');
+  const tarjOpAgenda = o => `<a class="cita op op-agenda" href="#/operativos" data-act="op-ir" data-k="${periodoDe(o.fecha).clave}"><div class="hora"><b>${esc(o.hora || '—')}</b><small>Operativo</small></div><div class="info"><span class="nombre">${esc(o.empresa)}</span><small>${esc(o.caja || 'Sin caja')} · ${esc(o.modalidad)}${o.lugar ? ' · ' + esc(o.lugar) : ''}</small></div></a>`;
   const delDia = citasDia(hoy);
   const titulo = agendaVista === 'dia' ? fFechaLarga(agendaDia) : `Semana del ${fFecha(lunes)}`;
   const cuerpo = agendaVista === 'dia'
-    ? (citasDia(agendaDia).map(tarjetaCita).join('') || `<div class="vacio"><b>Día libre.</b><span>Agrega una cita con el botón de arriba.</span></div>`)
-    : `<div class="semana">${dias.map(d => `<div class="col-dia ${d === hoy ? 'hoy' : ''}"><button class="cab-dia" data-act="ir-dia" data-d="${d}"><small>${dObj(d).toLocaleDateString('es-CL', { weekday: 'short' })}</small><b>${dObj(d).getDate()}</b></button>${citasDia(d).map(c => { const p = pac(c.pacienteId); return `<button class="chip-cita est-${c.estado}" data-act="ir-dia" data-d="${d}"><b>${esc(c.hora)}</b> ${esc(p?.datos.nombre.split(' ')[0] || '?')}</button>`; }).join('')}</div>`).join('')}</div>`;
+    ? ((opsDia(agendaDia).map(tarjOpAgenda).join('') + citasDia(agendaDia).map(tarjetaCita).join('')) || `<div class="vacio"><b>Día libre.</b><span>Agrega una cita con el botón de arriba.</span></div>`)
+    : `<div class="semana">${dias.map(d => `<div class="col-dia ${d === hoy ? 'hoy' : ''}"><button class="cab-dia" data-act="ir-dia" data-d="${d}"><small>${dObj(d).toLocaleDateString('es-CL', { weekday: 'short' })}</small><b>${dObj(d).getDate()}</b></button>${opsDia(d).map(o => `<button class="chip-cita chip-op" data-act="op-ir" data-k="${periodoDe(o.fecha).clave}"><b>${esc(o.hora || '')}</b> ${esc(o.empresa.split(' ')[0])}</button>`).join('')}${citasDia(d).map(c => { const p = pac(c.pacienteId); return `<button class="chip-cita est-${c.estado}" data-act="ir-dia" data-d="${d}"><b>${esc(c.hora)}</b> ${esc(p?.datos.nombre.split(' ')[0] || '?')}</button>`; }).join('')}</div>`).join('')}</div>`;
   return `
   <header class="cab"><div><p class="eyebrow">Agenda</p><h1>${esc(titulo)}</h1></div>
     <button class="btn" data-act="nueva-cita">+ Nueva cita</button></header>
@@ -651,6 +656,189 @@ function tabHistorial(p) {
   <p class="sub">Ficha creada el ${fStamp(p.creado)}.</p></div></div>`;
 }
 
+/* ---------- OPERATIVOS (trabajo para la empresa de preventivos) ----------
+   Reglas del pago, según las condiciones escritas que la empresa le envió a Amin (dic-2026):
+   - $3.833 por paciente atendido, con un mínimo garantizado de 20 atenciones.
+   - Período: del 21 de un mes al 20 del siguiente; se paga el 5.º día hábil del mes subsiguiente
+     (ej.: 21 sep – 20 oct se paga el 5.º día hábil de noviembre).
+   - Descuentos por KPI sobre el monto final, acumulativos: −10 % responsabilidad operativa,
+     −20 % registro en plataforma, −20 % calidad de servicio e imagen.
+   Valor por paciente y mínimo se pueden cambiar en "Condiciones de pago" si la empresa los cambia;
+   cada operativo guarda el valor con que se agendó. */
+const OP_MODALIDADES = ['Masaje en silla o camilla', 'Evaluación kinésica'];
+const OP_ESTADOS = { agendado: 'Agendado', realizado: 'Realizado', pagado: 'Pagado', cancelado: 'Cancelado' };
+const OP_KPI = [['kpiOperativa', 'Responsabilidad operativa', 10], ['kpiRegistro', 'Registro en plataforma', 20], ['kpiCalidad', 'Calidad de servicio e imagen', 20]];
+const GASTO_CAT = ['Transporte', 'Materiales', 'Alimentación', 'Teléfono e internet', 'Otro'];
+const clp = n => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(Math.round(n || 0));
+const opValor = () => +(S.config.opValor ?? 3833);
+const opMinimo = () => +(S.config.opMinimo ?? 20);
+
+/* Días hábiles para la fecha de pago: lunes a viernes sin feriados nacionales.
+   Feriados que pueden caer en los primeros días hábiles de un mes: 1 ene, Viernes Santo, 1 may, 1 nov y 8 dic
+   (Ley 2.977 y sus modificaciones), más el 2 de enero cuando el 1 cae domingo (Ley 20.983) y el lunes 2 de julio cuando San Pedro y San Pablo
+   (29 jun) cae viernes y se traslada al lunes siguiente (Ley 19.668). Viernes Santo = 2 días antes del Domingo de Pascua (cálculo gregoriano de Meeus).
+   No incluye feriados extraordinarios (p. ej. de elecciones): por eso la fecha se muestra como estimada. */
+function pascua(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const t = h + l - 7 * m + 114; return `${y}-${pad(Math.floor(t / 31))}-${pad((t % 31) + 1)}`;
+}
+const esFeriado = iso => (['01-02', '07-02'].includes(iso.slice(5)) && dObj(iso).getDay() === 1) || ['01-01', '05-01', '11-01', '12-08'].includes(iso.slice(5)) || iso === addDays(pascua(+iso.slice(0, 4)), -2);
+function quintoHabil(y, m) { let d = `${y}-${pad(m)}-01`, n = 0; for (;;) { const wd = dObj(d).getDay(); if (wd && wd !== 6 && !esFeriado(d) && ++n === 5) return d; d = addDays(d, 1); } }
+const sigMes = (y, m, n = 1) => { const t = y * 12 + (m - 1) + n; return [Math.floor(t / 12), (t % 12) + 1]; };
+// período de pago al que pertenece una fecha: la clave es el mes en que parte (el día 21)
+function periodoDe(fecha) {
+  const [y, m, d] = fecha.split('-').map(Number);
+  const [iy, im] = d >= 21 ? [y, m] : sigMes(y, m, -1);
+  return periodoClave(`${iy}-${pad(im)}`);
+}
+function periodoClave(clave) {
+  const [iy, im] = clave.split('-').map(Number), [fy, fm] = sigMes(iy, im, 1), [py, pm] = sigMes(iy, im, 2);
+  return { clave, desde: `${iy}-${pad(im)}-21`, hasta: `${fy}-${pad(fm)}-20`, pago: quintoHabil(py, pm) };
+}
+const fCorta = iso => dObj(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' });
+
+function calcOp(o) {
+  if (o.anulado || o.estado === 'cancelado') return { cobrables: 0, base: 0, pct: 0, desc: 0, total: 0, estimado: false };
+  const at = o.atendidos === '' || o.atendidos == null ? null : +o.atendidos;
+  const cuenta = at ?? (+o.agendados || 0);
+  const cobrables = Math.max(cuenta, +o.minimo || 0), base = (+o.valor || 0) * cobrables;
+  const pct = OP_KPI.reduce((s, [k, , p]) => s + (o[k] ? p : 0), 0), desc = Math.round(base * pct / 100);
+  return { cobrables, base, pct, desc, total: base - desc, estimado: at == null };
+}
+const opsDe = clave => S.operativos.filter(o => periodoDe(o.fecha).clave === clave).sort((a, b) => (a.fecha + (a.hora || '')).localeCompare(b.fecha + (b.hora || '')));
+const gastosDe = clave => S.gastos.filter(g => periodoDe(g.fecha).clave === clave).sort((a, b) => a.fecha.localeCompare(b.fecha));
+function totalesPeriodo(clave) {
+  const ops = opsDe(clave).filter(o => !o.anulado), gs = gastosDe(clave).filter(g => !g.anulado);
+  const ingreso = sum(ops.map(montoOp)), gasto = sum(gs.map(g => +g.monto || 0));
+  return { ops, gs, ingreso, gasto, neto: ingreso - gasto, recibido: sum(ops.filter(o => o.estado === 'pagado' && o.recibido !== '' && o.recibido != null).map(o => +o.recibido)) };
+}
+
+// si ya te pagaron y anotaste cuánto llegó, manda lo recibido; si no, el cálculo
+const montoOp = o => o.estado === 'pagado' && o.recibido !== '' && o.recibido != null ? +o.recibido : calcOp(o).total;
+let opPeriodo = null;
+// aviso arriba en todas las vistas: un pago de operativos llega en 7 días o menos
+function avisoPago() {
+  const hoy = todayISO(), porPago = {};
+  for (const o of S.operativos || []) if (!o.anulado && o.estado === 'realizado') { const p = periodoDe(o.fecha); if (p.pago <= addDays(hoy, 7)) (porPago[p.pago] ||= []).push(o); }
+  return Object.entries(porPago).map(([f, ops]) => `<div class="banner ${f < hoy ? '' : 'suave'}"><span><b>${f < hoy ? `Pago atrasado (era el ${esc(fFechaLarga(f))}):` : f === hoy ? 'Hoy' : 'El ' + esc(fFechaLarga(f))}</b> ${f < hoy ? 'faltan' : 'te pagan'} los operativos del período: ${clp(sum(ops.map(calcOp).map(c => c.total)))} (${ops.length} operativo${ops.length > 1 ? 's' : ''}). Cuando llegue, márcalos como pagados.</span><a class="btn mini sec" href="#/operativos" data-act="op-ir" data-k="${periodoDe(ops[0].fecha).clave}">Ver</a></div>`).join('');
+}
+function vistaOperativos() {
+  S.operativos ||= []; S.gastos ||= [];
+  const clave = opPeriodo || periodoDe(todayISO()).clave, per = periodoClave(clave);
+  const t = totalesPeriodo(clave), realizados = t.ops.filter(o => ['realizado', 'pagado'].includes(o.estado));
+  const pacientes = sum(realizados.map(o => +o.atendidos || 0));
+  const porCobrar = sum(S.operativos.filter(o => !o.anulado && o.estado === 'realizado').map(o => calcOp(o).total));
+  const hayEstimado = t.ops.some(o => o.estado === 'agendado');
+  // barras: los últimos 6 períodos hasta el que se mira
+  const claves = [...Array(6)].map((_, i) => { const [y, m] = sigMes(...clave.split('-').map(Number), i - 5); return `${y}-${pad(m)}`; });
+  const filas = claves.map(k => ({ k, ...totalesPeriodo(k) })), tope = Math.max(1, ...filas.map(f => Math.max(f.ingreso, f.gasto)));
+  const barras = filas.map(f => `<button class="op-barra ${f.k === clave ? 'on' : ''}" data-act="op-ir" data-k="${f.k}">
+      <span class="op-mes">${dObj(periodoClave(f.k).pago).toLocaleDateString('es-CL', { month: 'short' })}</span>
+      <span class="op-pista"><i class="ing" style="width:${f.ingreso / tope * 100}%"></i><i class="gas" style="width:${f.gasto / tope * 100}%"></i></span>
+      <span class="op-neto ${f.neto < 0 ? 'peor' : ''}">${f.ingreso || f.gasto ? clp(f.neto) : '—'}</span></button>`).join('');
+  return `
+  <header class="cab"><div><p class="eyebrow">Operativos · período de pago</p><h1>${fCorta(per.desde)} al ${fCorta(per.hasta)}</h1></div>
+    <div class="cab-acc"><button class="btn" data-act="nuevo-op">+ Operativo</button><button class="btn sec" data-act="nuevo-gasto">+ Gasto</button></div></header>
+  <div class="barra-agenda"><div class="nav-fecha"><button class="btn sec mini" data-act="op-mover" data-n="-1">‹ Anterior</button><button class="btn sec mini" data-act="op-hoy">Actual</button><button class="btn sec mini" data-act="op-mover" data-n="1">Siguiente ›</button></div></div>
+  <section class="kpis op-kpis">
+    <div class="kpi grande"><span>${hayEstimado ? 'Te pagan (estimado)' : 'Te pagan'}</span><b>${clp(t.ingreso)}</b><em>el ${esc(fFechaLarga(per.pago))}</em></div>
+    <div class="kpi"><b>${realizados.length}</b><span>operativos hechos</span><em>${t.ops.length - realizados.length - t.ops.filter(o => o.estado === 'cancelado').length} por hacer</em></div>
+    <div class="kpi"><b>${pacientes}</b><span>pacientes atendidos</span></div>
+    <div class="kpi"><b class="${t.neto < 0 ? 'peor' : ''}">${clp(t.neto)}</b><span>te queda</span><em>gastos ${clp(t.gasto)}</em></div>
+  </section>
+  ${porCobrar ? `<p class="sub">En total te deben <b>${clp(porCobrar)}</b> de operativos realizados que aún no marcas como pagados.</p>` : ''}
+  ${t.recibido ? `<p class="sub">Ya recibiste <b>${clp(t.recibido)}</b> de este período.</p>` : ''}
+  <div class="card"><div class="card-cab"><h3>Últimos 6 períodos</h3><small><i class="pt ing"></i> te pagan · <i class="pt gas"></i> gastos · lo que te queda</small></div>
+    <div class="op-barras">${barras}</div><p class="sub">Cada barra es un período del 21 al 20, con el mes en que te pagan.</p></div>
+  <h3 class="op-tit">Operativos del período</h3>
+  <section class="lista-citas">${opsDe(clave).length ? opsDe(clave).map(tarjetaOp).join('') : `<div class="vacio"><b>Sin operativos en este período.</b><span>Agenda uno con "+ Operativo".</span></div>`}</section>
+  <h3 class="op-tit">Gastos del período</h3>
+  <section class="lista-citas">${gastosDe(clave).map(tarjetaGasto).join('') || `<div class="vacio"><b>Sin gastos en este período.</b><span>Anota bencina, materiales u otros con "+ Gasto".</span></div>`}</section>
+  <form class="card" data-opcfg><h3>Condiciones de pago</h3><p class="sub">Se usan al agendar un operativo nuevo. Los que ya agendaste guardan su propio valor.</p><div class="grid-campos">
+    <label class="campo"><span>Valor por paciente ($)</span><input type="number" name="opValor" min="0" step="1" value="${opValor()}"></label>
+    <label class="campo"><span>Mínimo garantizado (atenciones)</span><input type="number" name="opMinimo" min="0" step="1" value="${opMinimo()}"></label></div>
+    <p class="sub">Descuentos por KPI, que se suman: ${OP_KPI.map(([, n, p]) => `${n} −${p} %`).join(' · ')}. Se paga el 5.º día hábil del mes subsiguiente (fecha estimada: descuenta fines de semana y feriados nacionales, no los extraordinarios).</p>
+    <div class="acciones"><button class="btn">Guardar condiciones</button></div></form>`;
+}
+function tarjetaOp(o) {
+  const c = calcOp(o), at = o.atendidos === '' || o.atendidos == null ? null : +o.atendidos;
+  const detalle = o.anulado ? `Anulado: ${esc(o.anulado.motivo)}`
+    : o.estado === 'cancelado' ? 'Cancelado: no suma al pago'
+    : `${at ?? `${+o.agendados || 0} agendados`}${at != null ? ` de ${+o.agendados || 0} pacientes` : ''} · ${c.cobrables > (at ?? (+o.agendados || 0)) ? `se paga el mínimo de ${c.cobrables}` : `${c.cobrables} × ${clp(o.valor)}`}${c.pct ? ` · <span class="peor">KPI −${c.pct} %</span>` : ''}`;
+  return `<article class="cita op est-op-${o.anulado ? 'anulado' : o.estado}">
+    <div class="hora"><b>${dObj(o.fecha).getDate()}</b><small>${dObj(o.fecha).toLocaleDateString('es-CL', { month: 'short', weekday: 'short' })}${o.hora ? ' · ' + esc(o.hora) : ''}</small></div>
+    <div class="info"><span class="nombre">${esc(o.empresa || 'Empresa sin nombre')}</span>
+      <small>${esc(o.caja || 'Sin caja')} · ${esc(o.modalidad)}${o.lugar ? ' · ' + esc(o.lugar) : ''}</small>
+      ${o.descripcion ? `<small>${nl(o.descripcion)}</small>` : ''}
+      <small>${detalle}</small>
+      ${o.anulado ? '' : `<div class="fila-acc">
+        <select data-act="estado-op" data-id="${o.id}">${Object.entries(OP_ESTADOS).map(([k, t]) => `<option value="${k}" ${k === o.estado ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <button class="btn mini sec" data-act="editar-op" data-id="${o.id}">Editar</button>
+        <button class="btn mini sec" data-act="anular-op" data-id="${o.id}">Anular</button>
+        ${o.estado === 'pagado' && o.recibido !== '' && o.recibido != null && +o.recibido !== c.total ? `<small class="peor">Según las reglas eran ${clp(c.total)} (diferencia ${clp(o.recibido - c.total)})</small>` : ''}</div>`}
+    </div>
+    <div class="op-monto"><b>${clp(o.anulado ? c.total : montoOp(o))}</b><small>${o.anulado || o.estado === 'cancelado' ? '' : montoOp(o) !== c.total ? 'recibido' : c.estimado ? 'estimado' : c.desc ? `antes ${clp(c.base)}` : ''}</small></div></article>`;
+}
+function tarjetaGasto(g) {
+  return `<article class="cita op gasto ${g.anulado ? 'est-op-anulado' : ''}">
+    <div class="hora"><b>${dObj(g.fecha).getDate()}</b><small>${dObj(g.fecha).toLocaleDateString('es-CL', { month: 'short' })}</small></div>
+    <div class="info"><span class="nombre">${esc(g.concepto || 'Gasto')}</span><small>${esc(g.categoria)}${g.nota ? ' · ' + esc(g.nota) : ''}${g.anulado ? ` · Anulado: ${esc(g.anulado.motivo)}` : ''}</small>
+      ${g.anulado ? '' : `<div class="fila-acc"><button class="btn mini sec" data-act="editar-gasto" data-id="${g.id}">Editar</button><button class="btn mini sec" data-act="anular-gasto" data-id="${g.id}">Anular</button></div>`}</div>
+    <div class="op-monto"><b class="gas">−${clp(g.monto)}</b></div></article>`;
+}
+const opt = (lista, v) => lista.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
+const datalist = (id, campo) => `<datalist id="${id}">${[...new Set(S.operativos.map(o => o[campo]).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
+function dialogoOperativo(o) {
+  const v = o || { fecha: todayISO(), hora: '09:00', modalidad: OP_MODALIDADES[0], empresa: '', caja: '', lugar: '', descripcion: '', agendados: '30', atendidos: '', valor: opValor(), minimo: opMinimo(), estado: 'agendado' };
+  const num = (k, label, extra = '') => `<label class="campo"><span>${label}</span><input type="number" name="${k}" min="0" step="1" value="${esc(v[k] ?? '')}" ${extra}></label>`;
+  modal(`<h3>${o ? 'Editar operativo' : 'Nuevo operativo'}</h3><div class="grid-campos">
+    <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${esc(v.fecha)}" required></label>
+    <label class="campo"><span>Hora</span><input type="time" name="hora" value="${esc(v.hora)}"></label>
+    <label class="campo"><span>Modalidad</span><select name="modalidad">${opt(OP_MODALIDADES, v.modalidad)}</select></label>
+    <label class="campo"><span>Estado</span><select name="estado">${Object.entries(OP_ESTADOS).map(([k, t]) => `<option value="${k}" ${k === v.estado ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="campo"><span>Empresa donde vas</span><input name="empresa" list="dl-emp" value="${esc(v.empresa)}" required>${datalist('dl-emp', 'empresa')}</label>
+    <label class="campo"><span>Caja de compensación</span><input name="caja" list="dl-caja" value="${esc(v.caja)}">${datalist('dl-caja', 'caja')}</label>
+    <label class="campo ancho"><span>Lugar o dirección</span><input name="lugar" value="${esc(v.lugar)}"></label>
+    <label class="campo ancho"><span>Especificación del operativo</span><textarea name="descripcion" rows="2">${esc(v.descripcion)}</textarea></label>
+    ${num('agendados', 'Pacientes agendados', 'max="60"')}${num('atendidos', 'Pacientes atendidos (vacío = aún no)', 'max="60"')}
+    ${num('valor', 'Valor por paciente ($)')}${num('minimo', 'Mínimo garantizado')}
+    <label class="campo"><span>Monto que recibiste (cuando te paguen)</span><input type="number" name="recibido" min="0" step="1" value="${esc(v.recibido ?? '')}"></label>
+    <fieldset class="campo ancho op-kpi"><span>Descuentos por KPI (marca solo si te descontaron)</span>${OP_KPI.map(([k, n, p]) => `<label><input type="checkbox" name="${k}" ${v[k] ? 'checked' : ''}> ${n} (−${p} %)</label>`).join('')}</fieldset>
+    </div><p class="sub" id="op-calc"></p>`, d => {
+    if (!d.empresa.trim()) { toast('Falta la empresa'); return false; }
+    for (const [k] of OP_KPI) d[k] = !!d[k];
+    if (o) {
+      const antes = sinHist(o); const nuevo = { ...o, ...d };
+      if (JSON.stringify(sinHist(nuevo)) === JSON.stringify(antes)) { toast('Sin cambios'); return; }
+      registrar(o, 'Operativo', antes); Object.assign(o, d);
+    } else S.operativos.push({ id: uid(), creado: nowISO(), ...d, historial: [] });
+    opPeriodo = periodoDe(d.fecha).clave; save(); render(); toast('Operativo guardado');
+  });
+  // cálculo en vivo mientras se llena
+  const f = $('.modal'), vivo = () => { const d = Object.fromEntries(new FormData(f)); for (const [k] of OP_KPI) d[k] = !!d[k]; const c = calcOp(d), p = periodoDe(d.fecha || todayISO()); $('#op-calc').innerHTML = `Pago${c.estimado ? ' estimado' : ''}: <b>${clp(c.total)}</b>${c.desc ? ` (${clp(c.base)} − ${c.pct} %)` : ''} · se paga el ${esc(fFechaLarga(p.pago))}.${+d.agendados > 35 ? ' <span class="peor">Ojo: la empresa agenda máximo 35.</span>' : ''}`; };
+  f.addEventListener('input', vivo); f.addEventListener('change', vivo); vivo();
+}
+function dialogoGasto(g) {
+  const v = g || { fecha: todayISO(), concepto: '', categoria: GASTO_CAT[0], monto: '', nota: '' };
+  modal(`<h3>${g ? 'Editar gasto' : 'Nuevo gasto'}</h3><div class="grid-campos">
+    <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${esc(v.fecha)}" required></label>
+    <label class="campo"><span>Monto ($)</span><input type="number" name="monto" min="0" step="1" value="${esc(v.monto)}" required></label>
+    <label class="campo"><span>Concepto</span><input name="concepto" value="${esc(v.concepto)}" placeholder="Ej.: bencina operativo" required></label>
+    <label class="campo"><span>Categoría</span><select name="categoria">${opt(GASTO_CAT, v.categoria)}</select></label>
+    <label class="campo ancho"><span>Nota</span><input name="nota" value="${esc(v.nota)}"></label></div>`, d => {
+    if (g) { const antes = sinHist(g); if (JSON.stringify({ ...antes, ...d }) === JSON.stringify(antes)) { toast('Sin cambios'); return; } registrar(g, 'Gasto', antes); Object.assign(g, d); }
+    else S.gastos.push({ id: uid(), creado: nowISO(), ...d, historial: [] });
+    opPeriodo = periodoDe(d.fecha).clave; save(); render(); toast('Gasto guardado');
+  });
+}
+function anularOpGasto(lista, id, que) {
+  modal(`<h3>Anular ${que}</h3><p class="sub">No se borra: queda tachado y fuera de las cuentas.</p>${campo(['motivo', 'Motivo', 'textarea'])}`, d => {
+    if (!d.motivo.trim()) { toast('Escribe el motivo'); return false; }
+    S[lista].find(x => x.id === id).anulado = { fecha: nowISO(), autor: autor(), motivo: d.motivo }; save(); render();
+  });
+}
+
 /* ---------- AJUSTES ---------- */
 function vistaAjustes() {
   const c = S.config, fs = 'showDirectoryPicker' in window;
@@ -759,6 +947,15 @@ document.addEventListener('click', async e => {
     'dar-alta': () => { const p = pac(id); if (!p.alta.fecha) { toast('Primero completa la fecha y el motivo del alta y guarda'); return; } registrar(p, 'Estado', { estado: p.estado }, 'alta'); p.estado = 'alta'; save(); render(); toast('Paciente dado de alta'); },
     'reabrir': () => { const p = pac(id); registrar(p, 'Estado', { estado: p.estado }, 'reapertura'); p.estado = 'activo'; save(); render(); },
     'texto-auto': () => { const p = pac(id); registrar(p, 'Informe ' + b.dataset.k, { ...p.informes[b.dataset.k] }, 'vuelve a texto automático'); delete p.informes[b.dataset.k]; save(); render(); },
+    'nuevo-op': () => dialogoOperativo(),
+    'editar-op': () => dialogoOperativo(S.operativos.find(x => x.id === id)),
+    'anular-op': () => anularOpGasto('operativos', id, 'operativo'),
+    'nuevo-gasto': () => dialogoGasto(),
+    'editar-gasto': () => dialogoGasto(S.gastos.find(x => x.id === id)),
+    'anular-gasto': () => anularOpGasto('gastos', id, 'gasto'),
+    'op-mover': () => { const [y, m] = sigMes(...(opPeriodo || periodoDe(todayISO()).clave).split('-').map(Number), +b.dataset.n); opPeriodo = `${y}-${pad(m)}`; render(); },
+    'op-hoy': () => { opPeriodo = null; render(); },
+    'op-ir': () => { opPeriodo = b.dataset.k; if (location.hash !== '#/operativos') location.hash = '#/operativos'; else render(); },
     'elegir-carpeta': elegirCarpeta,
     'reconectar': reconectar,
     'exportar': exportar,
@@ -777,6 +974,7 @@ document.addEventListener('change', e => {
   const t = e.target, a = t.dataset.act;
   if (a === 'estado-cita') { const c = S.citas.find(x => x.id === t.dataset.id); registrar(c, 'Cita', { estado: ESTADOS[c.estado] }, 'cambio de estado'); c.estado = t.value; save(); render(); }
   if (a === 'estado-obj') { const p = pac(t.dataset.pac), o = p.objetivos.find(x => x.id === t.dataset.id); registrar(p, 'Objetivo', { texto: o.texto, estado: o.estado }, 'cambio de estado'); o.estado = t.value; save(); render(); }
+  if (a === 'estado-op') { const o = S.operativos.find(x => x.id === t.dataset.id); registrar(o, 'Operativo', { estado: OP_ESTADOS[o.estado] }, 'cambio de estado'); o.estado = t.value; save(); render(); if (t.value === 'realizado' && (o.atendidos === '' || o.atendidos == null)) { toast('Anota cuántos pacientes atendiste'); dialogoOperativo(o); } }
   if (a === 'fecha-agenda') { agendaDia = t.value || todayISO(); render(); }
   if (a === 'importar' && t.files[0]) importar(t.files[0]);
 });
@@ -790,6 +988,7 @@ document.addEventListener('input', e => { if (e.target.dataset.act === 'filtro')
 document.addEventListener('submit', e => {
   const f = e.target;
   if (f.dataset.sec) { e.preventDefault(); guardarSeccion(pac(f.closest('[data-pac]').dataset.pac), f.dataset.sec, f); }
+  else if (f.dataset.opcfg !== undefined) { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); S.config.opValor = +d.opValor || 0; S.config.opMinimo = +d.opMinimo || 0; save(); render(); toast('Condiciones guardadas'); }
   else if (f.dataset.cfg !== undefined) { e.preventDefault(); Object.assign(S.config, Object.fromEntries(new FormData(f))); save(); render(); toast('Guardado'); }
   else if (f.dataset.actForm === 'nuevo-obj') { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const p = pac(f.dataset.pac); p.objetivos.push({ id: uid(), creado: nowISO(), texto: d.texto.trim().replace(/\.$/, ''), plazo: d.plazo, tipo: d.tipo, estado: 'en curso' }); save(); render(); }
 });
@@ -824,7 +1023,7 @@ function cambiarClave() {
 /* ---------- sincronización con la nube (Supabase), cifrada de extremo a extremo ----------
    A Supabase solo viaja el mismo sobre cifrado que se guarda en este equipo ({app, v, iter, salt, iv, ct, guardado}).
    La clave de cifrado nunca sale del equipo. Se habla con Supabase directo con fetch (sin librerías de terceros). */
-const COLS = ['pacientes', 'sesiones', 'escalas', 'citas'];
+const COLS = ['pacientes', 'sesiones', 'escalas', 'citas', 'operativos', 'gastos'];
 let NUBE = null;            // { url, key, email, uid, refresh, version, ultima } guardado en IndexedDB ('nube')
 let NUBE_TOKEN = null, NUBE_EXP = 0, NUBE_ESTADO = 'off', NUBE_DETALLE = '', NUBE_OCUPADA = false, NUBE_OTRA = false;
 let nubeTimer = null, NUBE_RENDER_PEND = false;
@@ -867,9 +1066,12 @@ function fusionar(local, remoto, base) {
   };
   out.config = unir('config', local.config, remoto.config, 'Ajustes') || local.config;
   for (const c of COLS) {
+    // si el otro equipo todavía tiene la versión vieja de la app (sin esta lista), lo de aquí se conserva tal cual
+    if (!Array.isArray(remoto[c])) { out[c] = local[c] || []; continue; }
+    if (!Array.isArray(local[c])) { out[c] = remoto[c]; continue; }
     const mL = new Map((local[c] || []).map(r => [r.id, r])), mR = new Map((remoto[c] || []).map(r => [r.id, r]));
     const ids = [...mL.keys(), ...[...mR.keys()].filter(id => !mL.has(id))];
-    out[c] = ids.map(id => unir(c + ':' + id, mL.get(id), mR.get(id), { pacientes: 'Ficha', sesiones: 'Sesión', escalas: 'Escala', citas: 'Cita' }[c])).filter(Boolean);
+    out[c] = ids.map(id => unir(c + ':' + id, mL.get(id), mR.get(id), { pacientes: 'Ficha', sesiones: 'Sesión', escalas: 'Escala', citas: 'Cita', operativos: 'Operativo', gastos: 'Gasto' }[c])).filter(Boolean);
   }
   return { estado: out, conflictos };
 }
