@@ -659,8 +659,9 @@ function tabHistorial(p) {
 /* ---------- OPERATIVOS (trabajo para la empresa de preventivos) ----------
    Reglas del pago, según las condiciones escritas que la empresa le envió a Amin (dic-2026):
    - $3.833 por paciente atendido, con un mínimo garantizado de 20 atenciones.
-   - Período: del 21 de un mes al 20 del siguiente; se paga el 5.º día hábil del mes subsiguiente
-     (ej.: 21 sep – 20 oct se paga el 5.º día hábil de noviembre).
+   - Período: del 21 de un mes al 20 del siguiente; la empresa dice 5.º día hábil del mes subsiguiente, pero en la práctica
+     paga a más tardar el día 5 de ese mes (lo confirmó Amin, 14-dic-2026): la app usa el día 5
+     (ej.: 21 sep – 20 oct se paga a más tardar el 5 de noviembre).
    - Descuentos por KPI sobre el monto final, acumulativos: −10 % responsabilidad operativa,
      −20 % registro en plataforma, −20 % calidad de servicio e imagen.
    Valor por paciente y mínimo se pueden cambiar en "Condiciones de pago" si la empresa los cambia;
@@ -673,18 +674,6 @@ const clp = n => new Intl.NumberFormat('es-CL', { style: 'currency', currency: '
 const opValor = () => +(S.config.opValor ?? 3833);
 const opMinimo = () => +(S.config.opMinimo ?? 20);
 
-/* Días hábiles para la fecha de pago: lunes a viernes sin feriados nacionales.
-   Feriados que pueden caer en los primeros días hábiles de un mes: 1 ene, Viernes Santo, 1 may, 1 nov y 8 dic
-   (Ley 2.977 y sus modificaciones), más el 2 de enero cuando el 1 cae domingo (Ley 20.983) y el lunes 2 de julio cuando San Pedro y San Pablo
-   (29 jun) cae viernes y se traslada al lunes siguiente (Ley 19.668). Viernes Santo = 2 días antes del Domingo de Pascua (cálculo gregoriano de Meeus).
-   No incluye feriados extraordinarios (p. ej. de elecciones): por eso la fecha se muestra como estimada. */
-function pascua(y) {
-  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
-  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const t = h + l - 7 * m + 114; return `${y}-${pad(Math.floor(t / 31))}-${pad((t % 31) + 1)}`;
-}
-const esFeriado = iso => (['01-02', '07-02'].includes(iso.slice(5)) && dObj(iso).getDay() === 1) || ['01-01', '05-01', '11-01', '12-08'].includes(iso.slice(5)) || iso === addDays(pascua(+iso.slice(0, 4)), -2);
-function quintoHabil(y, m) { let d = `${y}-${pad(m)}-01`, n = 0; for (;;) { const wd = dObj(d).getDay(); if (wd && wd !== 6 && !esFeriado(d) && ++n === 5) return d; d = addDays(d, 1); } }
 const sigMes = (y, m, n = 1) => { const t = y * 12 + (m - 1) + n; return [Math.floor(t / 12), (t % 12) + 1]; };
 // período de pago al que pertenece una fecha: la clave es el mes en que parte (el día 21)
 function periodoDe(fecha) {
@@ -694,7 +683,7 @@ function periodoDe(fecha) {
 }
 function periodoClave(clave) {
   const [iy, im] = clave.split('-').map(Number), [fy, fm] = sigMes(iy, im, 1), [py, pm] = sigMes(iy, im, 2);
-  return { clave, desde: `${iy}-${pad(im)}-21`, hasta: `${fy}-${pad(fm)}-20`, pago: quintoHabil(py, pm) };
+  return { clave, desde: `${iy}-${pad(im)}-21`, hasta: `${fy}-${pad(fm)}-20`, pago: `${py}-${pad(pm)}-05` };
 }
 const fCorta = iso => dObj(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' });
 
@@ -721,7 +710,7 @@ let opPeriodo = null;
 function avisoPago() {
   const hoy = todayISO(), porPago = {};
   for (const o of S.operativos || []) if (!o.anulado && o.estado === 'realizado') { const p = periodoDe(o.fecha); if (p.pago <= addDays(hoy, 7)) (porPago[p.pago] ||= []).push(o); }
-  return Object.entries(porPago).map(([f, ops]) => `<div class="banner ${f < hoy ? '' : 'suave'}"><span><b>${f < hoy ? `Pago atrasado (era el ${esc(fFechaLarga(f))}):` : f === hoy ? 'Hoy' : 'El ' + esc(fFechaLarga(f))}</b> ${f < hoy ? 'faltan' : 'te pagan'} los operativos del período: ${clp(sum(ops.map(calcOp).map(c => c.total)))} (${ops.length} operativo${ops.length > 1 ? 's' : ''}). Cuando llegue, márcalos como pagados.</span><a class="btn mini sec" href="#/operativos" data-act="op-ir" data-k="${periodoDe(ops[0].fecha).clave}">Ver</a></div>`).join('');
+  return Object.entries(porPago).map(([f, ops]) => `<div class="banner ${f < hoy ? '' : 'suave'}"><span><b>${f < hoy ? `Pago atrasado (era el ${esc(fFechaLarga(f))}):` : f === hoy ? 'Hoy' : 'A más tardar el ' + esc(fFechaLarga(f))}</b> ${f < hoy ? 'faltan' : 'te pagan'} los operativos del período: ${clp(sum(ops.map(calcOp).map(c => c.total)))} (${ops.length} operativo${ops.length > 1 ? 's' : ''}). Cuando llegue, márcalos como pagados.</span><a class="btn mini sec" href="#/operativos" data-act="op-ir" data-k="${periodoDe(ops[0].fecha).clave}">Ver</a></div>`).join('');
 }
 function vistaOperativos() {
   S.operativos ||= []; S.gastos ||= [];
@@ -742,7 +731,7 @@ function vistaOperativos() {
     <div class="cab-acc"><button class="btn" data-act="nuevo-op">+ Operativo</button><button class="btn sec" data-act="nuevo-gasto">+ Gasto</button></div></header>
   <div class="barra-agenda"><div class="nav-fecha"><button class="btn sec mini" data-act="op-mover" data-n="-1">‹ Anterior</button><button class="btn sec mini" data-act="op-hoy">Actual</button><button class="btn sec mini" data-act="op-mover" data-n="1">Siguiente ›</button></div></div>
   <section class="kpis op-kpis">
-    <div class="kpi grande"><span>${hayEstimado ? 'Te pagan (estimado)' : 'Te pagan'}</span><b>${clp(t.ingreso)}</b><em>el ${esc(fFechaLarga(per.pago))}</em></div>
+    <div class="kpi grande"><span>${hayEstimado ? 'Te pagan (estimado)' : 'Te pagan'}</span><b>${clp(t.ingreso)}</b><em>a más tardar el ${esc(fFechaLarga(per.pago))}</em></div>
     <div class="kpi"><b>${realizados.length}</b><span>operativos hechos</span><em>${t.ops.length - realizados.length - t.ops.filter(o => o.estado === 'cancelado').length} por hacer</em></div>
     <div class="kpi"><b>${pacientes}</b><span>pacientes atendidos</span></div>
     <div class="kpi"><b class="${t.neto < 0 ? 'peor' : ''}">${clp(t.neto)}</b><span>te queda</span><em>gastos ${clp(t.gasto)}</em></div>
@@ -758,7 +747,7 @@ function vistaOperativos() {
   <form class="card" data-opcfg><h3>Condiciones de pago</h3><p class="sub">Se usan al agendar un operativo nuevo. Los que ya agendaste guardan su propio valor.</p><div class="grid-campos">
     <label class="campo"><span>Valor por paciente ($)</span><input type="number" name="opValor" min="0" step="1" value="${opValor()}"></label>
     <label class="campo"><span>Mínimo garantizado (atenciones)</span><input type="number" name="opMinimo" min="0" step="1" value="${opMinimo()}"></label></div>
-    <p class="sub">Descuentos por KPI, que se suman: ${OP_KPI.map(([, n, p]) => `${n} −${p} %`).join(' · ')}. Se paga el 5.º día hábil del mes subsiguiente (fecha estimada: descuenta fines de semana y feriados nacionales, no los extraordinarios).</p>
+    <p class="sub">Descuentos por KPI, que se suman: ${OP_KPI.map(([, n, p]) => `${n} −${p} %`).join(' · ')}. Te pagan a más tardar el día 5 del mes siguiente al cierre del período (el día 20).</p>
     <div class="acciones"><button class="btn">Guardar condiciones</button></div></form>`;
 }
 function tarjetaOp(o) {
@@ -816,7 +805,7 @@ function dialogoOperativo(o) {
     opPeriodo = periodoDe(d.fecha).clave; save(); render(); toast('Operativo guardado');
   });
   // cálculo en vivo mientras se llena
-  const f = $('.modal'), vivo = () => { const d = Object.fromEntries(new FormData(f)); for (const [k] of OP_KPI) d[k] = !!d[k]; const c = calcOp(d), p = periodoDe(d.fecha || todayISO()); $('#op-calc').innerHTML = `Pago${c.estimado ? ' estimado' : ''}: <b>${clp(c.total)}</b>${c.desc ? ` (${clp(c.base)} − ${c.pct} %)` : ''} · se paga el ${esc(fFechaLarga(p.pago))}.${+d.agendados > 35 ? ' <span class="peor">Ojo: la empresa agenda máximo 35.</span>' : ''}`; };
+  const f = $('.modal'), vivo = () => { const d = Object.fromEntries(new FormData(f)); for (const [k] of OP_KPI) d[k] = !!d[k]; const c = calcOp(d), p = periodoDe(d.fecha || todayISO()); $('#op-calc').innerHTML = `Pago${c.estimado ? ' estimado' : ''}: <b>${clp(c.total)}</b>${c.desc ? ` (${clp(c.base)} − ${c.pct} %)` : ''} · te pagan a más tardar el ${esc(fFechaLarga(p.pago))}.${+d.agendados > 35 ? ' <span class="peor">Ojo: la empresa agenda máximo 35.</span>' : ''}`; };
   f.addEventListener('input', vivo); f.addEventListener('change', vivo); vivo();
 }
 function dialogoGasto(g) {
