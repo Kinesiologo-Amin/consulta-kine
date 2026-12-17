@@ -87,7 +87,7 @@ function setSaved(estado) {
 
 /* ---------- modelo de datos ---------- */
 function estadoVacio(nombre) {
-  return { meta: { version: 1, creado: nowISO() }, config: { nombre: nombre || '', titulo: 'Kinesiólogo', registro: '', telefono: '', email: '', ciudad: '' }, pacientes: [], sesiones: [], escalas: [], citas: [], operativos: [], gastos: [] };
+  return { meta: { version: 1, creado: nowISO() }, config: { nombre: nombre || '', titulo: 'Kinesiólogo', registro: '', telefono: '', email: '', ciudad: '' }, pacientes: [], sesiones: [], escalas: [], citas: [], operativos: [], gastos: [], tutorias: [] };
 }
 function nuevoPaciente() {
   return {
@@ -310,18 +310,20 @@ let agendaDia = todayISO(), agendaVista = 'dia';
 
 function render() {
   if (!S) return;
-  S.operativos ||= []; S.gastos ||= [];
+  S.operativos ||= []; S.gastos ||= []; S.tutorias ||= [];
   const [r, id, tab] = route();
   if (r === 'informe') { document.body.className = 'modo-informe'; $('#app').innerHTML = vistaInforme(id, tab); return; }
   document.body.className = '';
   const c = S.config;
-  const nav = [['agenda', 'Agenda', 'M7 3v2M17 3v2M4 8h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z'], ['pacientes', 'Pacientes', 'M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM21 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8'], ['operativos', 'Operativos', 'M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M4 7h16a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a1 1 0 0 1 1-1ZM3 12h18M12 11v3'], ['ajustes', 'Ajustes', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z']];
+  const nav = [['agenda', 'Agenda', 'M7 3v2M17 3v2M4 8h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z'], ['pacientes', 'Pacientes', 'M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM21 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8'], ['operativos', 'Operativos', 'M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M4 7h16a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a1 1 0 0 1 1-1ZM3 12h18M12 11v3'], ['tutorias', 'Tutorías', 'M2 9l10-5 10 5-10 5L2 9ZM6 11.5V16c2 2 10 2 12 0v-4.5M22 9v6'], ['ingresos', 'Ingresos', 'M4 20V10M10 20V4M16 20v-8M22 20H2'], ['ajustes', 'Ajustes', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z']];
   const activo = r === 'p' ? 'pacientes' : r;
   let cuerpo = '';
   if (r === 'agenda') cuerpo = vistaAgenda();
   else if (r === 'pacientes') cuerpo = vistaPacientes();
   else if (r === 'p') cuerpo = vistaPaciente(id, tab || 'resumen');
   else if (r === 'operativos') cuerpo = vistaOperativos();
+  else if (r === 'tutorias') cuerpo = vistaTutorias();
+  else if (r === 'ingresos') cuerpo = vistaIngresos();
   else if (r === 'ajustes') cuerpo = vistaAjustes();
   $('#app').innerHTML = `
   <aside class="lado">
@@ -356,11 +358,13 @@ function vistaAgenda() {
   const citasDia = d => S.citas.filter(c => c.fecha === d).sort((a, b) => a.hora.localeCompare(b.hora));
   const opsDia = d => (S.operativos || []).filter(o => o.fecha === d && !o.anulado && o.estado !== 'cancelado');
   const tarjOpAgenda = o => `<a class="cita op op-agenda" href="#/operativos" data-act="op-ir" data-k="${periodoDe(o.fecha).clave}"><div class="hora"><b>${esc(o.hora || '—')}</b><small>Operativo</small></div><div class="info"><span class="nombre">${esc(o.empresa)}</span><small>${esc(o.caja || 'Sin caja')} · ${esc(o.modalidad)}${o.lugar ? ' · ' + esc(o.lugar) : ''}</small></div></a>`;
+  const tutsDia = d => S.tutorias.filter(t => t.fecha === d && !t.anulado && t.estado !== 'cancelada').sort((a, b) => a.hora.localeCompare(b.hora));
+  const tarjTutAgenda = t => `<a class="cita op op-agenda tut-agenda" href="#/tutorias" data-act="tut-ir" data-k="${mesDe(t.fecha)}"><div class="hora"><b>${esc(t.hora || '—')}</b><small>Tutoría</small></div><div class="info"><span class="nombre">${esc(t.ramo)}</span><small>${fHoras(+t.horas || 0)}${t.lugar ? ' · ' + esc(t.lugar) : ''}</small></div></a>`;
   const delDia = citasDia(hoy);
   const titulo = agendaVista === 'dia' ? fFechaLarga(agendaDia) : `Semana del ${fFecha(lunes)}`;
   const cuerpo = agendaVista === 'dia'
-    ? ((opsDia(agendaDia).map(tarjOpAgenda).join('') + citasDia(agendaDia).map(tarjetaCita).join('')) || `<div class="vacio"><b>Día libre.</b><span>Agrega una cita con el botón de arriba.</span></div>`)
-    : `<div class="semana">${dias.map(d => `<div class="col-dia ${d === hoy ? 'hoy' : ''}"><button class="cab-dia" data-act="ir-dia" data-d="${d}"><small>${dObj(d).toLocaleDateString('es-CL', { weekday: 'short' })}</small><b>${dObj(d).getDate()}</b></button>${opsDia(d).map(o => `<button class="chip-cita chip-op" data-act="op-ir" data-k="${periodoDe(o.fecha).clave}"><b>${esc(o.hora || '')}</b> ${esc(o.empresa.split(' ')[0])}</button>`).join('')}${citasDia(d).map(c => { const p = pac(c.pacienteId); return `<button class="chip-cita est-${c.estado}" data-act="ir-dia" data-d="${d}"><b>${esc(c.hora)}</b> ${esc(p?.datos.nombre.split(' ')[0] || '?')}</button>`; }).join('')}</div>`).join('')}</div>`;
+    ? ([...opsDia(agendaDia).map(o => [o.hora || '', tarjOpAgenda(o)]), ...tutsDia(agendaDia).map(t => [t.hora || '', tarjTutAgenda(t)]), ...citasDia(agendaDia).map(c => [c.hora, tarjetaCita(c)])].sort((a, b) => a[0].localeCompare(b[0])).map(x => x[1]).join('') || `<div class="vacio"><b>Día libre.</b><span>Agrega una cita con el botón de arriba.</span></div>`)
+    : `<div class="semana">${dias.map(d => `<div class="col-dia ${d === hoy ? 'hoy' : ''}"><button class="cab-dia" data-act="ir-dia" data-d="${d}"><small>${dObj(d).toLocaleDateString('es-CL', { weekday: 'short' })}</small><b>${dObj(d).getDate()}</b></button>${opsDia(d).map(o => `<button class="chip-cita chip-op" data-act="op-ir" data-k="${periodoDe(o.fecha).clave}"><b>${esc(o.hora || '')}</b> ${esc(o.empresa.split(' ')[0])}</button>`).join('')}${tutsDia(d).map(t => `<button class="chip-cita chip-tut" data-act="tut-ir" data-k="${mesDe(t.fecha)}"><b>${esc(t.hora || '')}</b> ${esc(t.ramo)}</button>`).join('')}${citasDia(d).map(c => { const p = pac(c.pacienteId); return `<button class="chip-cita est-${c.estado}" data-act="ir-dia" data-d="${d}"><b>${esc(c.hora)}</b> ${esc(p?.datos.nombre.split(' ')[0] || '?')}</button>`; }).join('')}</div>`).join('')}</div>`;
   return `
   <header class="cab"><div><p class="eyebrow">Agenda</p><h1>${esc(titulo)}</h1></div>
     <button class="btn" data-act="nueva-cita">+ Nueva cita</button></header>
@@ -386,6 +390,7 @@ function tarjetaCita(c) {
         <select data-act="estado-cita" data-id="${c.id}">${Object.entries(ESTADOS).map(([k, t]) => `<option value="${k}" ${k === c.estado ? 'selected' : ''}>${t}</option>`).join('')}</select>
         ${ses ? `<a class="btn mini sec" href="#/p/${p.id}/sesiones">Ver evolución</a>` : `<button class="btn mini" data-act="evolucionar" data-id="${c.id}">Evolucionar</button>`}
         <a class="btn mini sec" target="_blank" rel="noopener" href="${linkCalendar(c, p)}">Google Calendar</a>
+        <button class="btn mini sec" data-act="cobro" data-id="${c.id}">${+c.valor > 0 ? `${clp(c.valor)} · ${c.fechaPago ? 'pagada' : 'por cobrar'}` : 'Cobro'}</button>
       </div></div></article>`;
 }
 /* Al calendario va solo la sigla del paciente y el lugar, no el nombre completo. */
@@ -406,7 +411,8 @@ function dialogoCita(pacienteId) {
     <label class="campo"><span>Duración (min)</span><input type="number" name="duracion" value="60" min="15" step="15"></label>
     <label class="campo"><span>Estado</span><select name="estado">${Object.entries(ESTADOS).slice(0, 2).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
     <label class="campo ancho"><span>Lugar (vacío = dirección del paciente)</span><input name="lugar"></label>
-    <label class="campo ancho"><span>Nota</span><input name="nota"></label></div>`, d => {
+    <label class="campo"><span>Nota</span><input name="nota"></label>
+    <label class="campo"><span>Valor ($, opcional)</span><input type="number" name="valor" min="0" step="1"></label></div>`, d => {
     S.citas.push({ id: uid(), creado: nowISO(), ...d, historial: [] }); agendaDia = d.fecha; save(); render(); toast('Cita agendada');
   });
 }
@@ -736,6 +742,7 @@ function vistaOperativos() {
     <div class="kpi"><b>${pacientes}</b><span>pacientes atendidos</span></div>
     <div class="kpi"><b class="${t.neto < 0 ? 'peor' : ''}">${clp(t.neto)}</b><span>te queda</span><em>gastos ${clp(t.gasto)}</em></div>
   </section>
+  ${S.config.opBoleta ? '<p class="sub">Estos montos van antes de la retención de tu boleta, salvo los que ya recibiste. En Ingresos ves lo que te llega.</p>' : ''}
   ${porCobrar ? `<p class="sub">En total te deben <b>${clp(porCobrar)}</b> de operativos realizados que aún no marcas como pagados.</p>` : ''}
   ${t.recibido ? `<p class="sub">Ya recibiste <b>${clp(t.recibido)}</b> de este período.</p>` : ''}
   <div class="card"><div class="card-cab"><h3>Últimos 6 períodos</h3><small><i class="pt ing"></i> te pagan · <i class="pt gas"></i> gastos · lo que te queda</small></div>
@@ -765,7 +772,7 @@ function tarjetaOp(o) {
         <select data-act="estado-op" data-id="${o.id}">${Object.entries(OP_ESTADOS).map(([k, t]) => `<option value="${k}" ${k === o.estado ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <button class="btn mini sec" data-act="editar-op" data-id="${o.id}">Editar</button>
         <button class="btn mini sec" data-act="anular-op" data-id="${o.id}">Anular</button>
-        ${o.estado === 'pagado' && o.recibido !== '' && o.recibido != null && +o.recibido !== c.total ? `<small class="peor">Según las reglas eran ${clp(c.total)} (diferencia ${clp(o.recibido - c.total)})</small>` : ''}</div>`}
+        ${o.estado === 'pagado' && o.recibido !== '' && o.recibido != null && +o.recibido !== liquido(c.total, S.config.opBoleta, mesPagoOp(o)) ? `<small class="peor">Según las reglas eran ${clp(liquido(c.total, S.config.opBoleta, mesPagoOp(o)))}${S.config.opBoleta ? ' con la retención descontada' : ''} (diferencia ${clp(o.recibido - liquido(c.total, S.config.opBoleta, mesPagoOp(o)))})</small>` : ''}</div>`}
     </div>
     <div class="op-monto"><b>${clp(o.anulado ? c.total : montoOp(o))}</b><small>${o.anulado || o.estado === 'cancelado' ? '' : montoOp(o) !== c.total ? 'recibido' : c.estimado ? 'estimado' : c.desc ? `antes ${clp(c.base)}` : ''}</small></div></article>`;
 }
@@ -792,17 +799,24 @@ function dialogoOperativo(o) {
     <label class="campo ancho"><span>Especificación del operativo</span><textarea name="descripcion" rows="2">${esc(v.descripcion)}</textarea></label>
     ${num('agendados', 'Pacientes agendados', 'max="60"')}${num('atendidos', 'Pacientes atendidos (vacío = aún no)', 'max="60"')}
     ${num('valor', 'Valor por paciente ($)')}${num('minimo', 'Mínimo garantizado')}
+    <label class="campo"><span>Horas que duró (opcional)</span><input type="number" name="horas" min="0" step="0.25" value="${esc(v.horas ?? '')}"></label>
+    <label class="campo"><span>Fecha en que te pagaron</span><input type="date" name="fechaPago" value="${esc(v.fechaPago || '')}"></label>
     <label class="campo"><span>Monto que recibiste (cuando te paguen)</span><input type="number" name="recibido" min="0" step="1" value="${esc(v.recibido ?? '')}"></label>
     <fieldset class="campo ancho op-kpi"><span>Descuentos por KPI (marca solo si te descontaron)</span>${OP_KPI.map(([k, n, p]) => `<label><input type="checkbox" name="${k}" ${v[k] ? 'checked' : ''}> ${n} (−${p} %)</label>`).join('')}</fieldset>
     </div><p class="sub" id="op-calc"></p>`, d => {
     if (!d.empresa.trim()) { toast('Falta la empresa'); return false; }
+    let aviso = 'Operativo guardado';
     for (const [k] of OP_KPI) d[k] = !!d[k];
+    // si anota la fecha o el monto del pago y olvida el estado, se marca pagado en vez de perder el dato
+    if (['agendado', 'realizado'].includes(d.estado) && ((d.fechaPago && d.fechaPago !== (o?.fechaPago || '')) || (d.recibido && d.recibido !== String(o?.recibido ?? '')))) { d.estado = 'pagado'; aviso = 'Guardado y marcado como pagado'; }
+    if (d.estado !== 'pagado') d.fechaPago = ''; else if (o?.estado !== 'pagado') d.fechaPago ||= todayISO();
     if (o) {
+      for (const k of ['horas', 'fechaPago', 'recibido']) if (d[k] === '' && o[k] == null) delete d[k];
       const antes = sinHist(o); const nuevo = { ...o, ...d };
       if (JSON.stringify(sinHist(nuevo)) === JSON.stringify(antes)) { toast('Sin cambios'); return; }
       registrar(o, 'Operativo', antes); Object.assign(o, d);
     } else S.operativos.push({ id: uid(), creado: nowISO(), ...d, historial: [] });
-    opPeriodo = periodoDe(d.fecha).clave; save(); render(); toast('Operativo guardado');
+    opPeriodo = periodoDe(d.fecha).clave; save(); render(); toast(aviso);
   });
   // cálculo en vivo mientras se llena
   const f = $('.modal'), vivo = () => { const d = Object.fromEntries(new FormData(f)); for (const [k] of OP_KPI) d[k] = !!d[k]; const c = calcOp(d), p = periodoDe(d.fecha || todayISO()); $('#op-calc').innerHTML = `Pago${c.estimado ? ' estimado' : ''}: <b>${clp(c.total)}</b>${c.desc ? ` (${clp(c.base)} − ${c.pct} %)` : ''} · te pagan a más tardar el ${esc(fFechaLarga(p.pago))}.${+d.agendados > 35 ? ' <span class="peor">Ojo: la empresa agenda máximo 35.</span>' : ''}`; };
@@ -826,6 +840,168 @@ function anularOpGasto(lista, id, que) {
     if (!d.motivo.trim()) { toast('Escribe el motivo'); return false; }
     S[lista].find(x => x.id === id).anulado = { fecha: nowISO(), autor: autor(), motivo: d.motivo }; save(); render();
   });
+}
+
+/* ---------- TUTORÍAS (universidad, pagadas por hora) ----------
+   $10.000 por hora (lo dijo Amin, 16-dic-2026). Cada tutoría guarda el valor con que se agendó. */
+const TUT_ESTADOS = { agendada: 'Por hacer', realizada: 'Hecha', pagada: 'Pagada', cancelada: 'Cancelada' };
+const TUT_PAGO = { 0: 'El mismo mes', 1: 'El mes siguiente', 2: 'Dos meses después' };
+const tutValor = () => +(S.config.tutValor ?? 10000);
+const tutDesfase = () => +(S.config.tutDesfase ?? 1);
+const mesDe = iso => iso.slice(0, 7);
+const masMes = (m, n) => { const [y, x] = sigMes(...m.split('-').map(Number), n); return `${y}-${pad(x)}`; };
+const nomMes = (m, largo = true) => dObj(m + '-01').toLocaleDateString('es-CL', largo ? { month: 'long', year: 'numeric' } : { month: 'short' });
+const tiene = v => v !== '' && v != null;
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+const fHoras = h => h.toLocaleString('es-CL', { maximumFractionDigits: 2 }) + ' h';
+
+/* Retención de boletas de honorarios (SII, Ley 21.133): 2025 14,5 % · 2026 15,25 % · 2027 16 % · 2028 en adelante 17 %.
+   Fuente: sii.cl/destacados/boletas_honorarios y noticia SII del 26-dic-2025. */
+const retencion = mes => { const y = +mes.slice(0, 4); return y >= 2028 ? 0.17 : y === 2027 ? 0.16 : y === 2026 ? 0.1525 : 0.145; };
+const fPct = x => (x * 100).toLocaleString('es-CL', { maximumFractionDigits: 2 }) + ' %';
+const brutoTut = t => t.anulado || t.estado === 'cancelada' ? 0 : Math.round((+t.horas || 0) * (+t.valor || 0));
+// el pago cuenta en el mes en que llega: la fecha real si ya pagaron, o el mes esperado
+const mesPagoTut = t => t.estado === 'pagada' && t.fechaPago ? mesDe(t.fechaPago) : masMes(mesDe(t.fecha), tutDesfase());
+const mesPagoOp = o => o.estado === 'pagado' && o.fechaPago ? mesDe(o.fechaPago) : mesDe(periodoDe(o.fecha).pago);
+const liquido = (bruto, boleta, mes) => bruto - (boleta ? Math.round(bruto * retencion(mes)) : 0);
+
+let tutMes = null, ingMes = null;
+function vistaTutorias() {
+  const mes = tutMes || mesDe(todayISO()), hoy = todayISO();
+  const lista = S.tutorias.filter(t => mesDe(t.fecha) === mes).sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
+  const vivas = lista.filter(t => !t.anulado && t.estado !== 'cancelada'), hechas = vivas.filter(t => t.estado !== 'agendada');
+  const hrs = l => sum(l.map(t => +t.horas || 0)), porPagar = vivas.filter(t => t.estado === 'realizada');
+  const atrasadas = vivas.filter(t => t.estado === 'agendada' && t.fecha < hoy);
+  return `
+  <header class="cab"><div><p class="eyebrow">Tutorías · mes de trabajo</p><h1 class="may">${esc(nomMes(mes))}</h1></div>
+    <button class="btn" data-act="nueva-tut">+ Tutoría</button></header>
+  <div class="barra-agenda"><div class="nav-fecha"><button class="btn sec mini" data-act="tut-mover" data-n="-1">‹ Anterior</button><button class="btn sec mini" data-act="tut-hoy">Actual</button><button class="btn sec mini" data-act="tut-mover" data-n="1">Siguiente ›</button></div></div>
+  <section class="hoy-resumen tut-kpis">
+    <div class="kpi grande"><span>${vivas.some(t => t.estado === 'agendada') ? 'Vas a ganar (estimado)' : 'Ganaste'}</span><b>${clp(sum(vivas.map(brutoTut)))}</b><em>${S.config.tutBoleta ? 'antes de la retención' : `${fHoras(hrs(vivas))} en total`}</em></div>
+    <div class="kpi"><b>${fHoras(hrs(hechas))}</b><span>hechas</span></div>
+    <div class="kpi"><b>${fHoras(hrs(vivas) - hrs(hechas))}</b><span>por hacer</span></div>
+  </section>
+  ${atrasadas.length ? `<div class="banner"><span>${atrasadas.length === 1 ? 'Hay 1 tutoría que ya pasó' : `Hay ${atrasadas.length} tutorías que ya pasaron`} y ${atrasadas.length === 1 ? 'sigue' : 'siguen'} "Por hacer".</span><button class="btn mini" data-act="tut-hechas">Marcar como hechas</button></div>` : ''}
+  ${porPagar.length ? `<div class="banner suave"><span>Te deben <b>${clp(sum(porPagar.map(brutoTut)))}</b> de ${plural(porPagar.length, 'tutoría', 'tutorías')} de este mes${S.config.tutBoleta ? ', antes de la retención' : ''}.</span><button class="btn mini" data-act="tut-pagadas">Ya me pagaron</button></div>` : ''}
+  <section class="lista-citas">${lista.map(tarjetaTut).join('') || `<div class="vacio"><b>Sin tutorías este mes.</b><span>Agrega una con "+ Tutoría". Si es todas las semanas, se repite sola.</span></div>`}</section>
+  <form class="card" data-tutcfg><h3>Condiciones de pago</h3><p class="sub">El valor se usa en las tutorías nuevas; las que ya agendaste guardan el suyo. El mes de pago se aplica a todas las que aún no te pagan.</p><div class="grid-campos">
+    <label class="campo"><span>Valor por hora ($)</span><input type="number" name="tutValor" min="0" step="1" value="${tutValor()}"></label>
+    <label class="campo"><span>¿Cuándo te pagan?</span><select name="tutDesfase">${Object.entries(TUT_PAGO).map(([k, n]) => `<option value="${k}" ${+k === tutDesfase() ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+    <div class="acciones"><button class="btn">Guardar condiciones</button></div></form>`;
+}
+function tarjetaTut(t) {
+  return `<article class="cita op est-op-${t.anulado ? 'anulado' : { agendada: 'agendado', realizada: 'realizado', pagada: 'pagado', cancelada: 'cancelado' }[t.estado]}">
+    <div class="hora"><b>${dObj(t.fecha).getDate()}</b><small>${dObj(t.fecha).toLocaleDateString('es-CL', { month: 'short', weekday: 'short' })}${t.hora ? ' · ' + esc(t.hora) : ''}</small></div>
+    <div class="info"><span class="nombre">${esc(t.ramo)}</span>
+      <small>${fHoras(+t.horas || 0)} × ${clp(t.valor)}${t.lugar ? ' · ' + esc(t.lugar) : ''}${t.nota ? ' · ' + esc(t.nota) : ''}</small>
+      <small>${t.anulado ? `Anulada: ${esc(t.anulado.motivo)}` : t.estado === 'cancelada' ? 'Cancelada: no suma' : t.estado === 'pagada' && t.fechaPago ? `Te pagaron el ${esc(fFechaLarga(t.fechaPago))}` : `Pago esperado: ${esc(nomMes(mesPagoTut(t)))}`}</small>
+      ${t.anulado ? '' : `<div class="fila-acc"><select data-act="estado-tut" data-id="${t.id}">${Object.entries(TUT_ESTADOS).map(([k, n]) => `<option value="${k}" ${k === t.estado ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <button class="btn mini sec" data-act="editar-tut" data-id="${t.id}">Editar</button><button class="btn mini sec" data-act="anular-tut" data-id="${t.id}">Anular</button></div>`}</div>
+    <div class="op-monto"><b>${clp(brutoTut(t))}</b></div></article>`;
+}
+function cambiarTut(t, estado) {
+  if (t.estado === estado) return;
+  registrar(t, 'Tutoría', { estado: TUT_ESTADOS[t.estado], fechaPago: t.fechaPago || '' }, 'cambio de estado');
+  t.estado = estado; t.fechaPago = estado === 'pagada' ? todayISO() : '';
+}
+function dialogoTutoria(t) {
+  const ult = S.tutorias[S.tutorias.length - 1];
+  const v = t || { fecha: todayISO(), hora: ult?.hora || '10:00', ramo: ult?.ramo || '', horas: ult?.horas || '1', valor: tutValor(), lugar: ult?.lugar || '', nota: '', estado: 'agendada', fechaPago: '' };
+  modal(`<h3>${t ? 'Editar tutoría' : 'Nueva tutoría'}</h3><div class="grid-campos">
+    <label class="campo ancho"><span>Ramo</span><input name="ramo" list="dl-ramo" value="${esc(v.ramo)}" required><datalist id="dl-ramo">${[...new Set(S.tutorias.map(x => x.ramo))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
+    <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${esc(v.fecha)}" required></label>
+    <label class="campo"><span>Hora</span><input type="time" name="hora" value="${esc(v.hora)}"></label>
+    <label class="campo"><span>Horas que te pagan</span><input type="number" name="horas" min="0.25" step="0.25" value="${esc(v.horas)}" required></label>
+    <label class="campo"><span>Valor por hora ($)</span><input type="number" name="valor" min="0" step="1" value="${esc(v.valor)}" required></label>
+    <label class="campo"><span>Estado</span><select name="estado">${Object.entries(TUT_ESTADOS).map(([k, n]) => `<option value="${k}" ${k === v.estado ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    ${t ? `<label class="campo"><span>Fecha en que te pagaron</span><input type="date" name="fechaPago" value="${esc(v.fechaPago || '')}"></label>`
+      : `<label class="campo"><span>¿Cuántas semanas seguidas?</span><input type="number" name="semanas" min="1" max="20" step="1" value="1"></label>`}
+    <label class="campo"><span>Lugar o sala</span><input name="lugar" value="${esc(v.lugar)}"></label>
+    <label class="campo"><span>Nota</span><input name="nota" value="${esc(v.nota)}"></label></div><p class="sub" id="tut-calc"></p>`, d => {
+    if (!d.ramo.trim()) { toast('Falta el ramo'); return false; }
+    let aviso = t ? 'Tutoría guardada' : '';
+    if (['agendada', 'realizada'].includes(d.estado) && d.fechaPago && d.fechaPago !== (t?.fechaPago || '')) { d.estado = 'pagada'; aviso = 'Guardada y marcada como pagada'; }
+    if (d.estado !== 'pagada') d.fechaPago = ''; else d.fechaPago ||= todayISO();
+    if (t) {
+      const antes = sinHist(t); if (JSON.stringify({ ...antes, ...d }) === JSON.stringify(antes)) { toast('Sin cambios'); return; }
+      registrar(t, 'Tutoría', antes); Object.assign(t, d);
+    } else {
+      const n = Math.min(20, Math.max(1, +d.semanas || 1)); delete d.semanas; aviso = n > 1 ? `${n} tutorías guardadas` : 'Tutoría guardada';
+      for (let i = 0; i < n; i++) S.tutorias.push({ id: uid(), creado: nowISO(), ...d, ...(i ? { estado: 'agendada', fechaPago: '' } : {}), fecha: addDays(d.fecha, 7 * i), historial: [] });
+    }
+    tutMes = mesDe(d.fecha); save(); render(); toast(aviso);
+  });
+  const f = $('.modal'), vivo = () => { const n = f.semanas ? Math.min(20, Math.max(1, +f.semanas.value || 1)) : 1, uno = Math.round((+f.horas.value || 0) * (+f.valor.value || 0)); $('#tut-calc').innerHTML = n > 1 && f.fecha.value ? `Se crean <b>${n} tutorías</b>, hasta el ${esc(fFechaLarga(addDays(f.fecha.value, 7 * (n - 1))))}: ${clp(uno * n)} en total.` : `Son <b>${clp(uno)}</b>.`; };
+  f.addEventListener('input', vivo); vivo();
+}
+/* Cobro de una cita: opcional. Mientras ninguna cita tenga valor, Pacientes no aparece en Ingresos. */
+function dialogoCobro(c) {
+  modal(`<h3>Cobro de la sesión</h3><p class="sub">Es opcional. Con un valor, la sesión se suma a tus ingresos.</p><div class="grid-campos">
+    <label class="campo"><span>Valor ($)</span><input type="number" name="valor" min="0" step="1" value="${esc(c.valor ?? '')}"></label>
+    <label class="campo"><span>Fecha en que te pagó (vacío = aún no)</span><input type="date" name="fechaPago" value="${esc(c.fechaPago || '')}"></label></div>`, d => {
+    if ((c.valor ?? '') === d.valor && (c.fechaPago || '') === d.fechaPago) { toast('Sin cambios'); return; }
+    registrar(c, 'Cobro', { valor: c.valor ?? '', fechaPago: c.fechaPago || '' }); Object.assign(c, d); save(); render(); toast('Cobro guardado');
+  });
+}
+
+/* ---------- INGRESOS (los tres trabajos juntos, por mes en que llega la plata) ---------- */
+const TRABAJOS = { op: ['Operativos', '#5E35B1'], tut: ['Tutorías', '#C2185B'], pac: ['Pacientes', '#00838F'] };
+const citasConValor = () => S.citas.filter(c => +c.valor > 0 && (c.fechaPago || !['cancelada', 'no_asistio'].includes(c.estado)) && pac(c.pacienteId) && !pac(c.pacienteId).demo);
+// todos los pagos, cada uno con su mes, su líquido y en qué está: recibido · cobrar · estimado
+// lo que no ha llegado y ya debía llegar pasa al mes actual como atrasado: un mes pasado solo muestra plata recibida
+function movimientos() {
+  const m = [], esteMes = mesDe(todayISO()), alDia = (mes, pagado) => !pagado && mes < esteMes ? esteMes : mes;
+  for (const o of S.operativos) if (!o.anulado && o.estado !== 'cancelado') {
+    const esperado = mesPagoOp(o), mes = alDia(esperado, o.estado === 'pagado'), real = o.estado === 'pagado' && tiene(o.recibido), bruto = calcOp(o).total;
+    m.push({ t: 'op', mes, bruto: real ? +o.recibido : bruto, liq: real ? +o.recibido : liquido(bruto, S.config.opBoleta, mes), est: { pagado: 'recibido', realizado: 'cobrar' }[o.estado] || 'estimado', fecha: o.fecha, horas: +o.horas || 0, atrasado: mes !== esperado });
+  }
+  for (const t of S.tutorias) if (!t.anulado && t.estado !== 'cancelada') {
+    const esperado = mesPagoTut(t), mes = alDia(esperado, t.estado === 'pagada'), bruto = brutoTut(t);
+    m.push({ t: 'tut', mes, bruto, liq: liquido(bruto, S.config.tutBoleta, mes), est: { pagada: 'recibido', realizada: 'cobrar' }[t.estado] || 'estimado', fecha: t.fecha, horas: +t.horas || 0, atrasado: mes !== esperado });
+  }
+  for (const c of citasConValor()) m.push({ t: 'pac', fecha: c.fecha, mes: alDia(mesDe(c.fechaPago || c.fecha), c.fechaPago), atrasado: !c.fechaPago && mesDe(c.fecha) < esteMes, bruto: +c.valor, liq: +c.valor, est: c.fechaPago ? 'recibido' : c.estado === 'asistio' ? 'cobrar' : 'estimado', horas: (+c.duracion || 60) / 60 });
+  return m;
+}
+const gastoMes = mes => sum(S.gastos.filter(g => !g.anulado && mesDe(g.fecha) === mes).map(g => +g.monto || 0));
+function vistaIngresos() {
+  const mes = ingMes || mesDe(todayISO()), todo = movimientos(), del = todo.filter(x => x.mes === mes);
+  const liq = l => sum(l.map(x => x.liq)), por = (l, k) => l.filter(x => x.est === k);
+  const total = liq(del), gasto = gastoMes(mes), neto = total - gasto, reten = sum(del.map(x => x.bruto)) - total;
+  const trabajos = ['op', 'tut', ...(citasConValor().length ? ['pac'] : [])];
+  const deben = liq(por(todo, 'cobrar')), debenAntes = liq(por(todo, 'cobrar').filter(x => x.atrasado));
+  const sinMarcar = todo.filter(x => x.est === 'estimado' && x.fecha < todayISO()).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  // por hora: con todo lo ya hecho que tiene horas anotadas, no solo este mes
+  const porHora = k => { const l = todo.filter(x => x.t === k && x.est !== 'estimado' && x.horas > 0), h = sum(l.map(x => x.horas)); return h ? liq(l) / h : null; };
+  const fila = k => {
+    const l = del.filter(x => x.t === k), ph = porHora(k), partes = [['recibido', 'recibido'], ['cobrar', 'por cobrar'], ['estimado', 'estimado']].map(([e, n]) => [liq(por(l, e)), n]).filter(x => x[0]);
+    return `<div class="ing-fila"><i style="background:${TRABAJOS[k][1]}"></i><div><b>${TRABAJOS[k][0]}</b><small>${partes.map(([v, n]) => `${clp(v)} ${n}`).join(' · ') || 'Nada este mes'}</small><small>${ph ? `Ganas ${clp(ph)} por hora, sin contar gastos` : k === 'op' ? 'Anota las horas de un operativo hecho y te digo cuánto ganas por hora' : 'Cuando marques una como hecha, te digo cuánto ganas por hora'}</small></div><b class="ing-monto">${clp(liq(l))}</b></div>`;
+  };
+  const meses = [...Array(6)].map((_, i) => masMes(mes, i - 3)).map(m => ({ m, l: todo.filter(x => x.mes === m), g: gastoMes(m) }));
+  const tope = Math.max(1, ...meses.map(x => Math.max(liq(x.l), x.g)));
+  return `
+  <header class="cab"><div><p class="eyebrow">Ingresos · tus trabajos juntos</p><h1 class="may">${esc(nomMes(mes))}</h1></div></header>
+  <div class="barra-agenda"><div class="nav-fecha"><button class="btn sec mini" data-act="ing-mover" data-n="-1">‹ Anterior</button><button class="btn sec mini" data-act="ing-hoy">Actual</button><button class="btn sec mini" data-act="ing-mover" data-n="1">Siguiente ›</button></div></div>
+  <section class="kpis op-kpis">
+    <div class="kpi grande"><span>${del.some(x => x.est !== 'recibido') ? 'Te quedaría si llega todo' : 'Te queda'}</span><b>${clp(neto)}</b><em>${clp(total)} que entran − ${clp(gasto)} en gastos</em></div>
+    <div class="kpi"><b>${clp(liq(por(del, 'recibido')))}</b><span>ya recibido</span></div>
+    <div class="kpi"><b>${clp(liq(por(del, 'cobrar')))}</b><span>por cobrar</span><em>trabajo hecho</em></div>
+    <div class="kpi"><b>${clp(liq(por(del, 'estimado')))}</b><span>estimado</span><em>aún no lo haces</em></div>
+  </section>
+  ${deben ? `<p class="sub">Sumando todos los meses, hoy te deben <b>${clp(deben)}</b> de trabajo ya hecho${debenAntes ? `. De eso, <b class="peor">${clp(debenAntes)}</b> está atrasado y lo sumé al mes actual` : ''}.</p>` : ''}
+  ${sinMarcar.length ? `<div class="banner"><span>${sinMarcar.length === 1 ? 'Hay 1 trabajo' : `Hay ${sinMarcar.length} trabajos`} con fecha pasada sin marcar como ${sinMarcar.length === 1 ? 'hecho' : 'hechos'}: ${sinMarcar.map(x => `${TRABAJOS[x.t][0]} del ${fCorta(x.fecha)}`).slice(0, 4).join(', ')}${sinMarcar.length > 4 ? '…' : ''}. Márcalos como hechos o cancelados para que el total sea real.</span></div>` : ''}
+  <div class="pila"><div class="card"><h3>Cuánto aporta cada trabajo</h3>
+    ${total > 0 ? `<div class="ing-pila">${trabajos.map(k => { const v = liq(del.filter(x => x.t === k)); return v ? `<i style="width:${v / total * 100}%;background:${TRABAJOS[k][1]}"></i>` : ''; }).join('')}</div>` : ''}
+    ${trabajos.map(fila).join('')}
+    ${reten ? `<p class="sub">Ya descontada la retención de boletas: ${clp(reten)} (${fPct(retencion(mes))}).</p>` : ''}
+    ${trabajos.includes('pac') ? '' : '<p class="sub">Pacientes aparece aquí solo cuando una cita tenga valor.</p>'}</div>
+  <div class="card"><div class="card-cab"><h3>Mes a mes</h3><small>${trabajos.map(k => `<i class="pt" style="background:${TRABAJOS[k][1]}"></i> ${TRABAJOS[k][0]}`).join(' · ')} · <i class="pt gas"></i> gastos</small></div>
+    <div class="op-barras">${meses.map(x => `<button class="op-barra ${x.m === mes ? 'on' : ''}" data-act="ing-ir" data-k="${x.m}"><span class="op-mes">${nomMes(x.m, false)}</span>
+      <span class="op-pista"><span class="ing-seg">${trabajos.map(k => `<i style="width:${liq(x.l.filter(y => y.t === k)) / tope * 100}%;background:${TRABAJOS[k][1]}"></i>`).join('')}</span><i class="gas" style="width:${x.g / tope * 100}%"></i></span>
+      <span class="op-neto ${liq(x.l) - x.g < 0 ? 'peor' : ''}">${x.l.length || x.g ? clp(liq(x.l) - x.g) : '—'}</span></button>`).join('')}</div>
+    <p class="sub">A la derecha, lo que te queda. Cada pago cuenta en el mes en que te llega, no en el que trabajaste; los gastos, en el mes en que los hiciste.</p></div>
+  <form class="card" data-ingcfg><h3>¿En cuáles das boleta de honorarios?</h3><p class="sub">Si marcas uno, la app descuenta la retención del año en que te pagan: 15,25 % en 2026, 16 % en 2027 y 17 % desde 2028 (SII). Si emites la boleta en un año y te pagan en el siguiente, el porcentaje puede variar.</p>
+    <div class="op-kpi"><label><input type="checkbox" name="opBoleta" ${S.config.opBoleta ? 'checked' : ''}> Operativos</label><label><input type="checkbox" name="tutBoleta" ${S.config.tutBoleta ? 'checked' : ''}> Tutorías</label></div>
+    <div class="acciones"><button class="btn">Guardar</button></div></form></div>`;
 }
 
 /* ---------- AJUSTES ---------- */
@@ -945,6 +1121,19 @@ document.addEventListener('click', async e => {
     'op-mover': () => { const [y, m] = sigMes(...(opPeriodo || periodoDe(todayISO()).clave).split('-').map(Number), +b.dataset.n); opPeriodo = `${y}-${pad(m)}`; render(); },
     'op-hoy': () => { opPeriodo = null; render(); },
     'op-ir': () => { opPeriodo = b.dataset.k; if (location.hash !== '#/operativos') location.hash = '#/operativos'; else render(); },
+    'nueva-tut': () => dialogoTutoria(),
+    'editar-tut': () => dialogoTutoria(S.tutorias.find(x => x.id === id)),
+    'anular-tut': () => anularOpGasto('tutorias', id, 'tutoría'),
+    'tut-mover': () => { tutMes = masMes(tutMes || mesDe(todayISO()), +b.dataset.n); render(); },
+    'tut-hoy': () => { tutMes = null; render(); },
+    'tut-ir': () => { tutMes = b.dataset.k; location.hash = '#/tutorias'; },
+    'tut-hechas': () => { const m = tutMes || mesDe(todayISO()); S.tutorias.filter(t => !t.anulado && t.estado === 'agendada' && mesDe(t.fecha) === m && t.fecha < todayISO()).forEach(t => cambiarTut(t, 'realizada')); save(); render(); toast('Marcadas como hechas'); },
+    'tut-pagadas': () => { const m = tutMes || mesDe(todayISO()), l = S.tutorias.filter(t => !t.anulado && t.estado === 'realizada' && mesDe(t.fecha) === m);
+      modal(`<h3>Ya me pagaron</h3><p class="sub">Marca como pagadas ${plural(l.length, 'tutoría', 'tutorías')} de ${esc(nomMes(m))}: ${clp(sum(l.map(brutoTut)))}${S.config.tutBoleta ? ' antes de la retención' : ''}.</p><label class="campo"><span>¿Qué día te llegó?</span><input type="date" name="fechaPago" value="${todayISO()}" required></label>`, d => { for (const t of l) { cambiarTut(t, 'pagada'); t.fechaPago = d.fechaPago; } save(); render(); toast('Pago anotado'); }); },
+    'cobro': () => dialogoCobro(S.citas.find(x => x.id === id)),
+    'ing-mover': () => { ingMes = masMes(ingMes || mesDe(todayISO()), +b.dataset.n); render(); },
+    'ing-hoy': () => { ingMes = null; render(); },
+    'ing-ir': () => { ingMes = b.dataset.k; render(); },
     'elegir-carpeta': elegirCarpeta,
     'reconectar': reconectar,
     'exportar': exportar,
@@ -963,7 +1152,8 @@ document.addEventListener('change', e => {
   const t = e.target, a = t.dataset.act;
   if (a === 'estado-cita') { const c = S.citas.find(x => x.id === t.dataset.id); registrar(c, 'Cita', { estado: ESTADOS[c.estado] }, 'cambio de estado'); c.estado = t.value; save(); render(); }
   if (a === 'estado-obj') { const p = pac(t.dataset.pac), o = p.objetivos.find(x => x.id === t.dataset.id); registrar(p, 'Objetivo', { texto: o.texto, estado: o.estado }, 'cambio de estado'); o.estado = t.value; save(); render(); }
-  if (a === 'estado-op') { const o = S.operativos.find(x => x.id === t.dataset.id); registrar(o, 'Operativo', { estado: OP_ESTADOS[o.estado] }, 'cambio de estado'); o.estado = t.value; save(); render(); if (t.value === 'realizado' && (o.atendidos === '' || o.atendidos == null)) { toast('Anota cuántos pacientes atendiste'); dialogoOperativo(o); } }
+  if (a === 'estado-op') { const o = S.operativos.find(x => x.id === t.dataset.id); registrar(o, 'Operativo', { estado: OP_ESTADOS[o.estado], fechaPago: o.fechaPago || '' }, 'cambio de estado'); o.estado = t.value; if (t.value === 'pagado') { o.fechaPago = todayISO(); toast('Pagado hoy. Si fue otro día, cámbialo en Editar'); } else if (o.fechaPago) o.fechaPago = ''; save(); render(); if (t.value === 'realizado' && (o.atendidos === '' || o.atendidos == null)) { toast('Anota cuántos pacientes atendiste'); dialogoOperativo(o); } }
+  if (a === 'estado-tut') { cambiarTut(S.tutorias.find(x => x.id === t.dataset.id), t.value); save(); render(); if (t.value === 'pagada') toast('Pagada hoy. Si fue otro día, cámbialo en Editar'); }
   if (a === 'fecha-agenda') { agendaDia = t.value || todayISO(); render(); }
   if (a === 'importar' && t.files[0]) importar(t.files[0]);
 });
@@ -978,6 +1168,8 @@ document.addEventListener('submit', e => {
   const f = e.target;
   if (f.dataset.sec) { e.preventDefault(); guardarSeccion(pac(f.closest('[data-pac]').dataset.pac), f.dataset.sec, f); }
   else if (f.dataset.opcfg !== undefined) { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); S.config.opValor = +d.opValor || 0; S.config.opMinimo = +d.opMinimo || 0; save(); render(); toast('Condiciones guardadas'); }
+  else if (f.dataset.tutcfg !== undefined) { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); S.config.tutValor = +d.tutValor || 0; S.config.tutDesfase = +d.tutDesfase; save(); render(); toast('Condiciones guardadas'); }
+  else if (f.dataset.ingcfg !== undefined) { e.preventDefault(); S.config.opBoleta = f.opBoleta.checked; S.config.tutBoleta = f.tutBoleta.checked; save(); render(); toast('Guardado'); }
   else if (f.dataset.cfg !== undefined) { e.preventDefault(); Object.assign(S.config, Object.fromEntries(new FormData(f))); save(); render(); toast('Guardado'); }
   else if (f.dataset.actForm === 'nuevo-obj') { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const p = pac(f.dataset.pac); p.objetivos.push({ id: uid(), creado: nowISO(), texto: d.texto.trim().replace(/\.$/, ''), plazo: d.plazo, tipo: d.tipo, estado: 'en curso' }); save(); render(); }
 });
@@ -1012,7 +1204,7 @@ function cambiarClave() {
 /* ---------- sincronización con la nube (Supabase), cifrada de extremo a extremo ----------
    A Supabase solo viaja el mismo sobre cifrado que se guarda en este equipo ({app, v, iter, salt, iv, ct, guardado}).
    La clave de cifrado nunca sale del equipo. Se habla con Supabase directo con fetch (sin librerías de terceros). */
-const COLS = ['pacientes', 'sesiones', 'escalas', 'citas', 'operativos', 'gastos'];
+const COLS = ['pacientes', 'sesiones', 'escalas', 'citas', 'operativos', 'gastos', 'tutorias'];
 let NUBE = null;            // { url, key, email, uid, refresh, version, ultima } guardado en IndexedDB ('nube')
 let NUBE_TOKEN = null, NUBE_EXP = 0, NUBE_ESTADO = 'off', NUBE_DETALLE = '', NUBE_OCUPADA = false, NUBE_OTRA = false;
 let nubeTimer = null, NUBE_RENDER_PEND = false;
@@ -1031,7 +1223,7 @@ const sinHist = r => { const c = structuredClone(r); delete c.historial; return 
      ("conflicto entre equipos") y se juntan los historiales y los objetivos de ambos. */
 function fusionar(local, remoto, base) {
   const out = structuredClone(local); let conflictos = 0;
-  const unir = (k, L, R, etiqueta) => {
+  const unir = (k, L, R, etiqueta, nuncaQuitar) => {
     if (L && R) {
       const hL = huella(JSON.stringify(L)), hR = huella(JSON.stringify(R));
       if (hL === hR || base[k] === hR) return L;
@@ -1050,6 +1242,7 @@ function fusionar(local, remoto, base) {
       return m;
     }
     const solo = L || R, h = huella(JSON.stringify(solo));
+    if (nuncaQuitar) return solo;   // operativos, gastos y tutorías nunca se quitan, solo se anulan: si falta en un lado es por una versión vieja de la app
     if (base[k] && base[k] === h) return null;  // el otro equipo lo quitó (solo pasa con los pacientes de ejemplo) y aquí no cambió
     return solo;                                  // registro nuevo, o cambiado aquí: se conserva
   };
@@ -1060,7 +1253,7 @@ function fusionar(local, remoto, base) {
     if (!Array.isArray(local[c])) { out[c] = remoto[c]; continue; }
     const mL = new Map((local[c] || []).map(r => [r.id, r])), mR = new Map((remoto[c] || []).map(r => [r.id, r]));
     const ids = [...mL.keys(), ...[...mR.keys()].filter(id => !mL.has(id))];
-    out[c] = ids.map(id => unir(c + ':' + id, mL.get(id), mR.get(id), { pacientes: 'Ficha', sesiones: 'Sesión', escalas: 'Escala', citas: 'Cita', operativos: 'Operativo', gastos: 'Gasto' }[c])).filter(Boolean);
+    out[c] = ids.map(id => unir(c + ':' + id, mL.get(id), mR.get(id), { pacientes: 'Ficha', sesiones: 'Sesión', escalas: 'Escala', citas: 'Cita', operativos: 'Operativo', gastos: 'Gasto', tutorias: 'Tutoría' }[c], ['operativos', 'gastos', 'tutorias'].includes(c))).filter(Boolean);
   }
   return { estado: out, conflictos };
 }
