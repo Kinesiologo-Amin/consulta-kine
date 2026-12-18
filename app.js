@@ -393,6 +393,7 @@ function tarjetaCita(c) {
         ${linkWhatsApp(c, p) ? `<a class="btn mini sec" target="_blank" rel="noopener" data-recordar="${c.id}" href="${linkWhatsApp(c, p)}">${c.recordado ? '✓ Recordada' : 'Recordar por WhatsApp'}</a>` : ''}
         <a class="btn mini sec" target="_blank" rel="noopener" href="${linkCalendar(c, p)}">Google Calendar</a>
         <button class="btn mini sec" data-act="cobro" data-id="${c.id}">${+c.valor > 0 ? `${clp(c.valor)} · ${c.fechaPago ? 'pagada' : 'por cobrar'}` : 'Cobro'}</button>
+        ${linkCobro(c, p) ? `<a class="btn mini" target="_blank" rel="noopener" data-cobrar="${c.id}" href="${linkCobro(c, p)}">${c.cobrado ? '✓ Cobro enviado' : 'Cobrar por WhatsApp'}</a>` : ''}
       </div></div></article>`;
 }
 /* Recordatorios de mañana: lista de las citas de mañana con su botón de WhatsApp. Al tocarlo queda marcada ✓. */
@@ -434,6 +435,24 @@ function linkWhatsApp(c, p) {
   const txt = `Hola ${nombre}, te recuerdo tu sesión de kinesiología ${dia} a las ${c.hora}${lugar ? ' en ' + lugar : ''}. ¿Me confirmas? 🙌${firma}`;
   return `https://wa.me/${n}?text=${encodeURIComponent(txt)}`;
 }
+/* Cobro: solo si la cita tiene valor y aún no está pagada. Los datos de transferencia los escribe Amin en Ajustes. */
+function linkCobro(c, p) {
+  if (!(+c.valor > 0) || c.fechaPago || ['cancelada', 'no_asistio'].includes(c.estado)) return '';
+  const n = telWhatsApp(p.datos.telefono); if (!n) return '';
+  const dia = c.fecha === todayISO() ? 'de hoy' : 'del ' + fFechaLarga(c.fecha).replace(',', '');
+  const nombre = (p.datos.nombre || '').trim().split(/\s+/)[0];
+  const datos = (S.config.datosTransferencia || '').trim();
+  const firma = S.config.nombre ? `\n${S.config.nombre}, kinesiólogo` : '';
+  const txt = `Hola ${nombre}, te dejo el monto de la sesión ${dia}: ${clp(c.valor)}.${datos ? `\n\nDatos para transferir:\n${datos}` : ''}\n\n¡Muchas gracias! 🙌${firma}`;
+  return `https://wa.me/${n}?text=${encodeURIComponent(txt)}`;
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('a[data-cobrar]'); if (!l) return;
+  const c = S?.citas.find(x => x.id === l.dataset.cobrar); if (!c) return;
+  if (!(S.config.datosTransferencia || '').trim()) toast('El mensaje va sin tus datos de transferencia: complétalos en Ajustes');
+  if (!c.cobrado) { c.cobrado = nowISO(); save(); }
+  setTimeout(render, 400);
+});
 /* Al calendario va solo la sigla del paciente y el lugar, no el nombre completo. */
 function linkCalendar(c, p) {
   const ini = c.fecha.replace(/-/g, '') + 'T' + c.hora.replace(':', '') + '00';
@@ -1052,6 +1071,10 @@ function vistaAjustes() {
   <form class="card" data-cfg><h3>Identidad profesional</h3><p class="sub">Aparece en el menú y en el encabezado y la firma de cada informe.</p><div class="grid-campos">
     ${campo(['nombre', 'Nombre completo'], c.nombre)}${campo(['titulo', 'Título'], c.titulo)}${campo(['registro', 'N° de registro en Superintendencia de Salud'], c.registro)}
     ${campo(['telefono', 'Teléfono', 'tel'], c.telefono)}${campo(['email', 'Correo', 'email'], c.email)}${campo(['ciudad', 'Ciudad o comunas de atención'], c.ciudad)}</div>
+    <div class="acciones"><button class="btn">Guardar</button></div></form>
+  <form class="card" data-cfg><h3>Cobros por WhatsApp</h3><p class="sub">Van en el mensaje del botón "Cobrar por WhatsApp" de cada cita por cobrar. Escríbelos como quieres que los lea el paciente.</p>
+    <label class="campo"><span>Datos para transferencia</span><textarea name="datosTransferencia" rows="5" placeholder="Banco, tipo de cuenta, número, RUT, nombre y correo">${esc(c.datosTransferencia || '')}</textarea></label>
+    ${(c.datosTransferencia || '').trim() ? '' : '<p class="sub peor">Vacío: el mensaje de cobro sale sin datos para transferir.</p>'}
     <div class="acciones"><button class="btn">Guardar</button></div></form>
   <div class="card"><h3>Respaldo automático</h3>
     ${fs ? `<p class="sub">Elige una carpeta (te recomiendo una dentro de iCloud Drive o del Escritorio, que ya se sincroniza con iCloud). Cada cambio se guarda cifrado ahí, más una copia diaria en "respaldos-diarios".</p>

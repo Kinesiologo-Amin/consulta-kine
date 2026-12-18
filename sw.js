@@ -1,6 +1,6 @@
 /* Consulta Kine — service worker: guarda SOLO el código de la app para usarla sin internet.
    Nunca guarda datos de pacientes (esos viven cifrados en IndexedDB) ni respuestas de la nube. */
-const CACHE = 'consulta-kine-v8';
+const CACHE = 'consulta-kine-v9';
 const ARCHIVOS = ['./', 'index.html', 'app.js', 'estilos.css', 'manifest.json', 'icono-192.png', 'icono-512.png', 'icono-512-maskable.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
