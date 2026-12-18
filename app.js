@@ -389,9 +389,26 @@ function tarjetaCita(c) {
       <div class="fila-acc">
         <select data-act="estado-cita" data-id="${c.id}">${Object.entries(ESTADOS).map(([k, t]) => `<option value="${k}" ${k === c.estado ? 'selected' : ''}>${t}</option>`).join('')}</select>
         ${ses ? `<a class="btn mini sec" href="#/p/${p.id}/sesiones">Ver evolución</a>` : `<button class="btn mini" data-act="evolucionar" data-id="${c.id}">Evolucionar</button>`}
+        ${linkWhatsApp(c, p) ? `<a class="btn mini sec" target="_blank" rel="noopener" href="${linkWhatsApp(c, p)}">Recordar por WhatsApp</a>` : ''}
         <a class="btn mini sec" target="_blank" rel="noopener" href="${linkCalendar(c, p)}">Google Calendar</a>
         <button class="btn mini sec" data-act="cobro" data-id="${c.id}">${+c.valor > 0 ? `${clp(c.valor)} · ${c.fechaPago ? 'pagada' : 'por cobrar'}` : 'Cobro'}</button>
       </div></div></article>`;
+}
+/* Recordatorio: abre el chat del paciente en WhatsApp con el mensaje escrito; Amin aprieta enviar. Nada sale solo. */
+function telWhatsApp(tel) {
+  let n = String(tel || '').replace(/\D/g, '');
+  if (n.length === 8) n = '569' + n;
+  else if (n.length === 9 && n[0] === '9') n = '56' + n;
+  return n.length >= 11 ? n : '';
+}
+function linkWhatsApp(c, p) {
+  const n = telWhatsApp(p.datos.telefono); if (!n) return '';
+  const dia = c.fecha === todayISO() ? 'hoy' : c.fecha === addDays(todayISO(), 1) ? 'mañana' : 'el ' + fFechaLarga(c.fecha).replace(',', '');
+  const nombre = (p.datos.nombre || '').trim().split(/\s+/)[0];
+  const lugar = c.lugar || p.datos.direccion;
+  const firma = S.config.nombre ? `\n${S.config.nombre}, kinesiólogo` : '';
+  const txt = `Hola ${nombre}, te recuerdo tu sesión de kinesiología ${dia} a las ${c.hora}${lugar ? ' en ' + lugar : ''}. ¿Me confirmas? 🙌${firma}`;
+  return `https://wa.me/${n}?text=${encodeURIComponent(txt)}`;
 }
 /* Al calendario va solo la sigla del paciente y el lugar, no el nombre completo. */
 function linkCalendar(c, p) {
