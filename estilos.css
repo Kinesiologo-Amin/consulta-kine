@@ -344,4 +344,9 @@ body.modo-entrada{background:radial-gradient(1200px 600px at 20% -10%,#26C6DA 0%
 .rec-fila{display:grid;grid-template-columns:3.2rem 1fr auto;align-items:center;gap:.6rem;padding:.35rem 0;border-top:1px solid var(--linea)}
 .rec-fila b{color:var(--p)}
 .rec-fila.listo span{color:var(--suave)}
+.sv-fila{grid-template-columns:1fr auto auto}
+.sv-fila>a{color:var(--p);font-weight:600;text-decoration:none}
+.sv-fila small{color:var(--suave);font-size:.8rem;white-space:nowrap}
+.sv-fila.listo>a{color:var(--suave);font-weight:400}
+.sv-mas{align-self:flex-start}
 .rec-acc{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;justify-content:flex-end}

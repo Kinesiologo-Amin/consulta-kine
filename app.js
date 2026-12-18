@@ -369,6 +369,7 @@ function vistaAgenda() {
   <header class="cab"><div><p class="eyebrow">Agenda</p><h1>${esc(titulo)}</h1></div>
     <button class="btn" data-act="nueva-cita">+ Nueva cita</button></header>
   ${tarjetaRecordatorios()}
+  ${tarjetaSinVolver()}
   <section class="hoy-resumen">
     <div class="kpi"><b>${delDia.length}</b><span>citas hoy</span></div>
     <div class="kpi"><b>${delDia.filter(c => c.estado === 'asistio').length}</b><span>atendidas</span></div>
@@ -413,6 +414,47 @@ function tarjetaRecordatorios() {
   }).join('');
   return `<section class="rec-man ${listas === citas.length ? 'completo' : ''}"><header><b>Recordatorios de mañana</b><small>${listas} de ${citas.length} enviados</small></header>${filas}</section>`;
 }
+/* Pacientes que no vuelven: activos (no de ejemplo) sin cita hace más de N días y sin cita futura. Botón wa.me que Amin revisa y envía. */
+let verTodosSinVolver = false;
+const diasSinVolver = () => Math.max(1, +(S.config.diasSinVolver ?? 21) || 21);
+function pacientesSinVolver() {
+  const hoy = todayISO(), lim = diasSinVolver();
+  return S.pacientes.filter(p => p.estado === 'activo' && !p.demo).map(p => {
+    const cs = S.citas.filter(c => c.pacienteId === p.id && c.estado !== 'cancelada');
+    if (cs.some(c => c.fecha >= hoy)) return null;   // ya tiene cita hoy o más adelante
+    const ult = cs.filter(c => c.estado !== 'no_asistio').map(c => c.fecha).sort().pop() || cs.map(c => c.fecha).sort().pop();
+    if (!ult) return null;                            // nunca ha tenido cita: no es "no volvió"
+    const dias = Math.round((dObj(hoy) - dObj(ult)) / 864e5);
+    return dias > lim ? { p, ult, dias } : null;
+  }).filter(Boolean).sort((a, b) => a.dias - b.dias);
+}
+function linkSinVolver(p) {
+  const n = telWhatsApp(p.datos.telefono); if (!n) return '';
+  const nombre = (p.datos.nombre || '').trim().split(/\s+/)[0];
+  const firma = S.config.nombre ? `\n${S.config.nombre}, kinesiólogo` : '';
+  const txt = `Hola ${nombre}, ¿cómo sigues? Hace un tiempo que no nos vemos. Si quieres retomar las sesiones, avísame y coordinamos 🙌${firma}`;
+  return `https://wa.me/${n}?text=${encodeURIComponent(txt)}`;
+}
+function tarjetaSinVolver() {
+  const todos = pacientesSinVolver(); if (!todos.length) return '';
+  const escrito = x => x.p.escritoSinVolver && x.p.escritoSinVolver >= x.ult;
+  const listos = todos.filter(escrito).length;
+  const ver = verTodosSinVolver ? todos : todos.slice(0, 5);
+  const filas = ver.map(x => {
+    const { p } = x, link = linkSinVolver(p), ok = escrito(x);
+    const boton = !link ? `<a class="btn mini sec" href="#/p/${p.id}/ficha">Falta celular</a>`
+      : `<a class="btn mini ${ok ? 'sec' : ''}" target="_blank" rel="noopener" data-sinvolver="${p.id}" href="${link}">${ok ? '✓ Escrito' : 'Escribir'}</a>`;
+    return `<div class="rec-fila sv-fila ${ok ? 'listo' : ''}"><a href="#/p/${p.id}">${esc(p.datos.nombre || 'Sin nombre')}</a><small>hace ${x.dias} días</small><div class="rec-acc">${boton}</div></div>`;
+  }).join('');
+  const mas = todos.length > 5 ? `<button class="btn mini sec sv-mas" data-act="sin-volver-todos">${verTodosSinVolver ? 'Ver menos' : `Ver todos (${todos.length})`}</button>` : '';
+  return `<section class="rec-man sv ${listos === todos.length ? 'completo' : ''}"><header><b>Pacientes que no vuelven</b><small>más de ${diasSinVolver()} días · ${listos} de ${todos.length} escritos</small></header>${filas}${mas}</section>`;
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('a[data-sinvolver]'); if (!l) return;
+  const p = pac(l.dataset.sinvolver); if (!p) return;
+  p.escritoSinVolver = todayISO(); save();
+  setTimeout(render, 400);
+});
 document.addEventListener('click', e => {
   const l = e.target.closest('a[data-recordar]'); if (!l) return;
   const c = S?.citas.find(x => x.id === l.dataset.recordar); if (!c) return;
@@ -1074,11 +1116,12 @@ function vistaAjustes() {
     ${campo(['nombre', 'Nombre completo'], c.nombre)}${campo(['titulo', 'Título'], c.titulo)}${campo(['registro', 'N° de registro en Superintendencia de Salud'], c.registro)}
     ${campo(['telefono', 'Teléfono', 'tel'], c.telefono)}${campo(['email', 'Correo', 'email'], c.email)}${campo(['ciudad', 'Ciudad o comunas de atención'], c.ciudad)}</div>
     <div class="acciones"><button class="btn">Guardar</button></div></form>
-  <form class="card" data-cfg><h3>Cobros</h3><p class="sub">El valor y tus datos van en el mensaje del botón "Cobrar por WhatsApp" de cada cita por cobrar.</p>
+  <form class="card" data-cfg><h3>Cobros y seguimiento</h3><p class="sub">El valor y tus datos van en el mensaje del botón "Cobrar por WhatsApp" de cada cita por cobrar.</p>
     <label class="campo"><span>Valor general de la sesión ($)</span><input type="number" name="valorSesion" min="0" step="1" value="${esc(valorSesion())}"></label>
     <p class="sub">Se pone solo en cada cita nueva. Si la zona queda lejos, lo subes en esa cita.</p>
     <label class="campo"><span>Datos para transferencia</span><textarea name="datosTransferencia" rows="5" placeholder="Banco, tipo de cuenta, número, RUT, nombre y correo">${esc(c.datosTransferencia || '')}</textarea></label>
     ${(c.datosTransferencia || '').trim() ? '' : '<p class="sub peor">Vacío: el mensaje de cobro sale sin datos para transferir.</p>'}
+    <label class="campo"><span>"Pacientes que no vuelven": avisar después de (días sin cita)</span><input type="number" name="diasSinVolver" min="1" step="1" value="${diasSinVolver()}"></label>
     <div class="acciones"><button class="btn">Guardar</button></div></form>
   <div class="card"><h3>Respaldo automático</h3>
     ${fs ? `<p class="sub">Elige una carpeta (te recomiendo una dentro de iCloud Drive o del Escritorio, que ya se sincroniza con iCloud). Cada cambio se guarda cifrado ahí, más una copia diaria en "respaldos-diarios".</p>
@@ -1167,6 +1210,7 @@ document.addEventListener('click', async e => {
       if (!d.nombre.trim()) { toast('Falta el nombre'); return false; }
       const p = nuevoPaciente(); Object.assign(p.datos, d); S.pacientes.push(p); save(); location.hash = `#/p/${p.id}/ficha`;
     }),
+    'sin-volver-todos': () => { verTodosSinVolver = !verTodosSinVolver; render(); },
     'ver-altas': () => { verAltas = b.dataset.v === '1'; render(); },
     'nueva-sesion': () => dialogoSesion(id),
     'editar-sesion': () => { const s = S.sesiones.find(x => x.id === id); dialogoSesion(s.pacienteId, s); },
