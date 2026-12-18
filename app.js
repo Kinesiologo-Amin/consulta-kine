@@ -406,7 +406,9 @@ function tarjetaRecordatorios() {
     const boton = !link ? `<a class="btn mini sec" href="#/p/${p.id}/ficha">Falta celular</a>`
       : c.recordado ? `<a class="btn mini sec" target="_blank" rel="noopener" data-recordar="${c.id}" href="${link}">✓ Enviado</a>`
       : `<a class="btn mini" target="_blank" rel="noopener" data-recordar="${c.id}" href="${link}">Enviar</a>`;
-    return `<div class="rec-fila ${c.recordado ? 'listo' : ''}"><b>${esc(c.hora)}</b><span>${esc(p.datos.nombre)}</span>${boton}</div>`;
+    const conf = c.estado === 'confirmada' ? `<span class="tag">✓ Confirmó</span>`
+      : c.recordado ? `<button class="btn mini" data-act="confirmo" data-id="${c.id}">Confirmó</button>` : '';
+    return `<div class="rec-fila ${c.recordado ? 'listo' : ''}"><b>${esc(c.hora)}</b><span>${esc(p.datos.nombre)}</span><div class="rec-acc">${conf}${boton}</div></div>`;
   }).join('');
   return `<section class="rec-man ${listas === citas.length ? 'completo' : ''}"><header><b>Recordatorios de mañana</b><small>${listas} de ${citas.length} enviados</small></header>${filas}</section>`;
 }
@@ -1129,6 +1131,7 @@ document.addEventListener('click', async e => {
     'nueva-cita': () => dialogoCita(),
     'cita-pac': () => { agendaDia = todayISO(); dialogoCita(id); },
     'vista': () => { agendaVista = b.dataset.v; render(); },
+    'confirmo': () => { const c = S.citas.find(x => x.id === id); if (!c) return; registrar(c, 'Cita', { estado: ESTADOS[c.estado] }, 'cambio de estado'); c.estado = 'confirmada'; save(); render(); toast('Cita confirmada'); },
     'mover': () => { agendaDia = addDays(agendaDia, (+b.dataset.n) * (agendaVista === 'dia' ? 1 : 7)); render(); },
     'hoy': () => { agendaDia = todayISO(); render(); },
     'ir-dia': () => { agendaDia = b.dataset.d; agendaVista = 'dia'; render(); },

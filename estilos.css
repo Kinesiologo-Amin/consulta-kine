@@ -344,3 +344,4 @@ body.modo-entrada{background:radial-gradient(1200px 600px at 20% -10%,#26C6DA 0%
 .rec-fila{display:grid;grid-template-columns:3.2rem 1fr auto;align-items:center;gap:.6rem;padding:.35rem 0;border-top:1px solid var(--linea)}
 .rec-fila b{color:var(--p)}
 .rec-fila.listo span{color:var(--suave)}
+.rec-acc{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;justify-content:flex-end}
