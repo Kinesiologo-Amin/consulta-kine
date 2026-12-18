@@ -335,3 +335,12 @@ body.modo-entrada{background:radial-gradient(1200px 600px at 20% -10%,#26C6DA 0%
   .lado nav a{padding:.4rem .1rem;font-size:.66rem;flex:1;min-width:0;align-items:center}
 }
 #tut-calc{background:var(--p3);padding:.6rem .8rem;border-radius:10px;margin-top:.8rem}
+
+/* Recordatorios de mañana */
+.rec-man{background:var(--blanco);border:1px solid var(--p4);border-left:4px solid var(--p2);border-radius:var(--r);box-shadow:var(--sombra);padding:.9rem 1.1rem;margin-bottom:1.1rem;display:flex;flex-direction:column;gap:.45rem}
+.rec-man.completo{border-left-color:var(--mejor)}
+.rec-man header{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem}
+.rec-man header small{color:var(--suave);font-size:.8rem}
+.rec-fila{display:grid;grid-template-columns:3.2rem 1fr auto;align-items:center;gap:.6rem;padding:.35rem 0;border-top:1px solid var(--linea)}
+.rec-fila b{color:var(--p)}
+.rec-fila.listo span{color:var(--suave)}

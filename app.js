@@ -368,6 +368,7 @@ function vistaAgenda() {
   return `
   <header class="cab"><div><p class="eyebrow">Agenda</p><h1>${esc(titulo)}</h1></div>
     <button class="btn" data-act="nueva-cita">+ Nueva cita</button></header>
+  ${tarjetaRecordatorios()}
   <section class="hoy-resumen">
     <div class="kpi"><b>${delDia.length}</b><span>citas hoy</span></div>
     <div class="kpi"><b>${delDia.filter(c => c.estado === 'asistio').length}</b><span>atendidas</span></div>
@@ -389,11 +390,32 @@ function tarjetaCita(c) {
       <div class="fila-acc">
         <select data-act="estado-cita" data-id="${c.id}">${Object.entries(ESTADOS).map(([k, t]) => `<option value="${k}" ${k === c.estado ? 'selected' : ''}>${t}</option>`).join('')}</select>
         ${ses ? `<a class="btn mini sec" href="#/p/${p.id}/sesiones">Ver evolución</a>` : `<button class="btn mini" data-act="evolucionar" data-id="${c.id}">Evolucionar</button>`}
-        ${linkWhatsApp(c, p) ? `<a class="btn mini sec" target="_blank" rel="noopener" href="${linkWhatsApp(c, p)}">Recordar por WhatsApp</a>` : ''}
+        ${linkWhatsApp(c, p) ? `<a class="btn mini sec" target="_blank" rel="noopener" data-recordar="${c.id}" href="${linkWhatsApp(c, p)}">${c.recordado ? '✓ Recordada' : 'Recordar por WhatsApp'}</a>` : ''}
         <a class="btn mini sec" target="_blank" rel="noopener" href="${linkCalendar(c, p)}">Google Calendar</a>
         <button class="btn mini sec" data-act="cobro" data-id="${c.id}">${+c.valor > 0 ? `${clp(c.valor)} · ${c.fechaPago ? 'pagada' : 'por cobrar'}` : 'Cobro'}</button>
       </div></div></article>`;
 }
+/* Recordatorios de mañana: lista de las citas de mañana con su botón de WhatsApp. Al tocarlo queda marcada ✓. */
+function tarjetaRecordatorios() {
+  const man = addDays(todayISO(), 1);
+  const citas = S.citas.filter(c => c.fecha === man && c.estado !== 'cancelada' && pac(c.pacienteId)).sort((a, b) => a.hora.localeCompare(b.hora));
+  if (!citas.length) return '';
+  const listas = citas.filter(c => c.recordado).length;
+  const filas = citas.map(c => {
+    const p = pac(c.pacienteId), link = linkWhatsApp(c, p);
+    const boton = !link ? `<a class="btn mini sec" href="#/p/${p.id}/ficha">Falta celular</a>`
+      : c.recordado ? `<a class="btn mini sec" target="_blank" rel="noopener" data-recordar="${c.id}" href="${link}">✓ Enviado</a>`
+      : `<a class="btn mini" target="_blank" rel="noopener" data-recordar="${c.id}" href="${link}">Enviar</a>`;
+    return `<div class="rec-fila ${c.recordado ? 'listo' : ''}"><b>${esc(c.hora)}</b><span>${esc(p.datos.nombre)}</span>${boton}</div>`;
+  }).join('');
+  return `<section class="rec-man ${listas === citas.length ? 'completo' : ''}"><header><b>Recordatorios de mañana</b><small>${listas} de ${citas.length} enviados</small></header>${filas}</section>`;
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('a[data-recordar]'); if (!l) return;
+  const c = S?.citas.find(x => x.id === l.dataset.recordar); if (!c) return;
+  if (!c.recordado) { c.recordado = nowISO(); save(); }
+  setTimeout(render, 400);
+});
 /* Recordatorio: abre el chat del paciente en WhatsApp con el mensaje escrito; Amin aprieta enviar. Nada sale solo. */
 function telWhatsApp(tel) {
   let n = String(tel || '').replace(/\D/g, '');
