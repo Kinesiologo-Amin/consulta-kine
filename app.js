@@ -435,6 +435,8 @@ function linkWhatsApp(c, p) {
   const txt = `Hola ${nombre}, te recuerdo tu sesión de kinesiología ${dia} a las ${c.hora}${lugar ? ' en ' + lugar : ''}. ¿Me confirmas? 🙌${firma}`;
   return `https://wa.me/${n}?text=${encodeURIComponent(txt)}`;
 }
+/* Valor general de la sesión (Ajustes). Por defecto $25.000; en cada cita se puede subir según la zona. */
+const valorSesion = () => S.config.valorSesion ?? '25000';
 /* Cobro: solo si la cita tiene valor y aún no está pagada. Los datos de transferencia los escribe Amin en Ajustes. */
 function linkCobro(c, p) {
   if (!(+c.valor > 0) || c.fechaPago || ['cancelada', 'no_asistio'].includes(c.estado)) return '';
@@ -472,7 +474,7 @@ function dialogoCita(pacienteId) {
     <label class="campo"><span>Estado</span><select name="estado">${Object.entries(ESTADOS).slice(0, 2).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
     <label class="campo ancho"><span>Lugar (vacío = dirección del paciente)</span><input name="lugar"></label>
     <label class="campo"><span>Nota</span><input name="nota"></label>
-    <label class="campo"><span>Valor ($, opcional)</span><input type="number" name="valor" min="0" step="1"></label></div>`, d => {
+    <label class="campo"><span>Valor ($) · súbelo si la zona queda lejos</span><input type="number" name="valor" min="0" step="1" value="${esc(valorSesion())}"></label></div>`, d => {
     S.citas.push({ id: uid(), creado: nowISO(), ...d, historial: [] }); agendaDia = d.fecha; save(); render(); toast('Cita agendada');
   });
 }
@@ -997,7 +999,7 @@ function dialogoTutoria(t) {
 /* Cobro de una cita: opcional. Mientras ninguna cita tenga valor, Pacientes no aparece en Ingresos. */
 function dialogoCobro(c) {
   modal(`<h3>Cobro de la sesión</h3><p class="sub">Es opcional. Con un valor, la sesión se suma a tus ingresos.</p><div class="grid-campos">
-    <label class="campo"><span>Valor ($)</span><input type="number" name="valor" min="0" step="1" value="${esc(c.valor ?? '')}"></label>
+    <label class="campo"><span>Valor ($)</span><input type="number" name="valor" min="0" step="1" value="${esc(c.valor ?? valorSesion())}"></label>
     <label class="campo"><span>Fecha en que te pagó (vacío = aún no)</span><input type="date" name="fechaPago" value="${esc(c.fechaPago || '')}"></label></div>`, d => {
     if ((c.valor ?? '') === d.valor && (c.fechaPago || '') === d.fechaPago) { toast('Sin cambios'); return; }
     registrar(c, 'Cobro', { valor: c.valor ?? '', fechaPago: c.fechaPago || '' }); Object.assign(c, d); save(); render(); toast('Cobro guardado');
@@ -1072,7 +1074,9 @@ function vistaAjustes() {
     ${campo(['nombre', 'Nombre completo'], c.nombre)}${campo(['titulo', 'Título'], c.titulo)}${campo(['registro', 'N° de registro en Superintendencia de Salud'], c.registro)}
     ${campo(['telefono', 'Teléfono', 'tel'], c.telefono)}${campo(['email', 'Correo', 'email'], c.email)}${campo(['ciudad', 'Ciudad o comunas de atención'], c.ciudad)}</div>
     <div class="acciones"><button class="btn">Guardar</button></div></form>
-  <form class="card" data-cfg><h3>Cobros por WhatsApp</h3><p class="sub">Van en el mensaje del botón "Cobrar por WhatsApp" de cada cita por cobrar. Escríbelos como quieres que los lea el paciente.</p>
+  <form class="card" data-cfg><h3>Cobros</h3><p class="sub">El valor y tus datos van en el mensaje del botón "Cobrar por WhatsApp" de cada cita por cobrar.</p>
+    <label class="campo"><span>Valor general de la sesión ($)</span><input type="number" name="valorSesion" min="0" step="1" value="${esc(valorSesion())}"></label>
+    <p class="sub">Se pone solo en cada cita nueva. Si la zona queda lejos, lo subes en esa cita.</p>
     <label class="campo"><span>Datos para transferencia</span><textarea name="datosTransferencia" rows="5" placeholder="Banco, tipo de cuenta, número, RUT, nombre y correo">${esc(c.datosTransferencia || '')}</textarea></label>
     ${(c.datosTransferencia || '').trim() ? '' : '<p class="sub peor">Vacío: el mensaje de cobro sale sin datos para transferir.</p>'}
     <div class="acciones"><button class="btn">Guardar</button></div></form>
