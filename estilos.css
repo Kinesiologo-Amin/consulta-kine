@@ -98,14 +98,24 @@ input:focus,select:focus,textarea:focus{outline:0;border-color:var(--p2);box-sha
 .fila-acc{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.35rem}
 .fila-acc select{width:auto;padding:.36rem .5rem;font-size:.85rem}
 .fila-acc small{color:var(--suave);font-size:.78rem}
-.est-asistio{border-left-color:var(--mejor)} .est-no_asistio{border-left-color:var(--peor)} .est-cancelada{border-left-color:#B0BEC5;opacity:.7} .est-pendiente{border-left-color:#FFD54F}
+/* color por estado: --ec = color fuerte, --ef = fondo, --et = texto sobre el color fuerte */
+.est-confirmada{--ec:#12873F;--ef:#CFF5DC;--et:#fff} .est-pendiente{--ec:#FFC400;--ef:#FFF0B0;--et:#0E2A2E} .est-asistio{--ec:#0277BD;--ef:#CDEBFF;--et:#fff}
+.est-no_asistio{--ec:#D32F2F;--ef:#FFD9D7;--et:#fff} .est-cancelada{--ec:#546E7A;--ef:#E9EEF0;--et:#fff} .est-alta{--ec:#8E24AA;--ef:#F1DAF9;--et:#fff}
+.cita[class*=" est-"]:not(.op),.pac[class*=" est-"]{background:var(--ef);border-left:7px solid var(--ec)}
+.cita[class*=" est-"]:not(.op) .info small,.cita[class*=" est-"]:not(.op) .hora small,.pac[class*=" est-"] small{color:#3E5357}
+.cita[class*=" est-"]:not(.op) .hora b{color:var(--tinta)}
+.cita select[data-act="estado-cita"]{background:var(--ec);color:var(--et);border-color:var(--ec);font-weight:700} .cita select[data-act="estado-cita"] option{background:#fff;color:var(--tinta)}
+.cita.est-cancelada .nombre{text-decoration:line-through}
+.pac[class*=" est-"] .av{background:var(--ec);color:var(--et)}
+.tag-est{align-self:flex-start;margin-top:.35rem;font-style:normal;font-size:.78rem;font-weight:700;background:var(--ec);color:var(--et);padding:.2rem .6rem;border-radius:12px}
+.leyenda{display:flex;flex-wrap:wrap;gap:.35rem .9rem;margin:0 0 .8rem;font-size:.8rem;color:var(--suave)} .leyenda span{display:inline-flex;align-items:center;gap:.35rem} .leyenda i{width:12px;height:12px;border-radius:4px;background:var(--ec)}
 .semana{display:grid;grid-template-columns:repeat(7,1fr);gap:.5rem}
 .col-dia{background:var(--blanco);border-radius:14px;padding:.5rem;min-height:150px;display:flex;flex-direction:column;gap:.35rem;box-shadow:var(--sombra)}
 .col-dia.hoy{box-shadow:inset 0 0 0 2px var(--p2),var(--sombra)}
 .cab-dia{border:0;background:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;font:inherit;color:var(--suave);padding:.2rem}
 .cab-dia b{font-size:1.3rem;color:var(--tinta)}
 .chip-cita{border:0;font:inherit;font-size:.78rem;text-align:left;background:var(--p3);color:var(--tinta);border-radius:8px;padding:.35rem .45rem;cursor:pointer;border-left:3px solid var(--p2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.chip-cita.est-asistio{border-left-color:var(--mejor)} .chip-cita.est-cancelada{opacity:.5;text-decoration:line-through}
+.chip-cita[class*=" est-"]{background:var(--ec);color:var(--et);border-left-color:var(--ec)} .chip-cita.est-cancelada{background:var(--ef);color:#3E5357;text-decoration:line-through}
 
 /* pacientes */
 .tarjetas-pac{display:flex;flex-direction:column;gap:.6rem}

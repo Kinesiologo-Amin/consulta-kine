@@ -379,6 +379,7 @@ function vistaAgenda() {
     <div class="seg"><button class="${agendaVista === 'dia' ? 'on' : ''}" data-act="vista" data-v="dia">Día</button><button class="${agendaVista === 'semana' ? 'on' : ''}" data-act="vista" data-v="semana">Semana</button></div>
     <div class="nav-fecha"><button class="btn sec mini" data-act="mover" data-n="-1">‹</button><button class="btn sec mini" data-act="hoy">Hoy</button><button class="btn sec mini" data-act="mover" data-n="1">›</button><input type="date" value="${agendaDia}" data-act="fecha-agenda"></div>
   </div>
+  ${leyendaEstados()}
   <section class="lista-citas">${cuerpo}</section>`;
 }
 function tarjetaCita(c) {
@@ -530,15 +531,25 @@ function vistaPacientes() {
   <div class="seg"><button class="${!verAltas ? 'on' : ''}" data-act="ver-altas" data-v="0">Activos</button><button class="${verAltas ? 'on' : ''}" data-act="ver-altas" data-v="1">Altas</button></div></div>
   <section class="tarjetas-pac">${lista.map(tarjetaPaciente).join('') || `<div class="vacio"><b>No hay pacientes aquí.</b><span>Crea uno nuevo o carga los pacientes de ejemplo en Ajustes.</span></div>`}</section>`;
 }
+// color del paciente: el de su próxima cita; si está de alta, morado; sin cita, blanco. Siempre va con su palabra.
+function colorPaciente(p) {
+  if (p.estado === 'alta') return { cls: 'est-alta', tag: 'De alta' };
+  const c = S.citas.filter(c => c.pacienteId === p.id && c.fecha >= todayISO() && ['confirmada', 'pendiente'].includes(c.estado)).sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora))[0];
+  if (!c) return { cls: '', tag: '' };
+  const dia = c.fecha === todayISO() ? 'hoy' : c.fecha === addDays(todayISO(), 1) ? 'mañana' : dObj(c.fecha).toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' });
+  return { cls: 'est-' + c.estado, tag: `${ESTADOS[c.estado]} · ${dia} ${c.hora}` };
+}
+const leyendaEstados = () => `<div class="leyenda">${Object.entries(ESTADOS).map(([k, t]) => `<span class="est-${k}"><i></i>${t}</span>`).join('')}</div>`;
 function tarjetaPaciente(p) {
+  const col = colorPaciente(p);
   const ses = sesionesDe(p.id).filter(s => !s.anulada);
   const evas = ses.filter(s => s.evaPre !== '' && s.evaPre != null).map(s => +s.evaPre);
   const ini = p.evaluacion.eva !== '' ? +p.evaluacion.eva : evas[0], act = evas.length ? evas[evas.length - 1] : null;
   const lc = lecturaCambio('eva', ini, act);
-  return `<a class="pac" href="#/p/${p.id}">
+  return `<a class="pac ${col.cls}" href="#/p/${p.id}">
     <div class="av">${esc(iniciales(p.datos.nombre))}</div>
     <div class="pi"><b>${esc(p.datos.nombre || 'Sin nombre')}${p.demo ? ' <em class="tag">ejemplo</em>' : ''}${p.banderas.presentes === 'sí' ? ' <em class="tag rojo">bandera roja</em>' : ''}</b>
-    <small>${esc(p.derivacion.diagnostico || 'Sin diagnóstico médico')} · ${esc(p.evaluacion.area || 'área sin definir')}</small></div>
+    <small>${esc(p.derivacion.diagnostico || 'Sin diagnóstico médico')} · ${esc(p.evaluacion.area || 'área sin definir')}</small>${col.tag ? `<em class="tag-est">${esc(col.tag)}</em>` : ''}</div>
     <div class="pd"><b>${ses.length}</b><small>sesiones</small></div>
     <div class="pd"><b class="${lc.cls}">${ini ?? '—'} → ${act ?? '—'}</b><small>EVA</small></div></a>`;
 }
