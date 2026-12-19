@@ -96,7 +96,7 @@ function nuevoPaciente() {
     derivacion: { medico: '', especialidad: '', fecha: '', diagnostico: '', indicacion: '' },
     antecedentes: { morbidos: '', quirurgicos: '', otros: '' },
     farmacos: { texto: '' },
-    banderas: { presentes: 'no', texto: '' },
+    banderas: { presentes: 'sin evaluar', texto: '' },
     evaluacion: { fecha: '', area: '', motivo: '', inicio: '', eva: '', hallazgos: '', funcion: '' },
     cif: { estructura: '', actividad: '', participacion: '', contexto: '', prosa: '' },
     objetivos: [],
@@ -283,7 +283,7 @@ const SECCIONES = {
   derivacion: { titulo: 'Derivación', campos: [['medico', 'Médico que deriva'], ['especialidad', 'Especialidad'], ['fecha', 'Fecha de la orden', 'date'], ['diagnostico', 'Diagnóstico médico', 'textarea'], ['indicacion', 'Indicación médica (n° de sesiones, observaciones)', 'textarea']] },
   antecedentes: { titulo: 'Antecedentes', campos: [['morbidos', 'Mórbidos', 'textarea'], ['quirurgicos', 'Quirúrgicos', 'textarea'], ['otros', 'Hábitos, actividad física y contexto social', 'textarea']] },
   farmacos: { titulo: 'Fármacos', campos: [['texto', 'Fármacos en uso (nombre, dosis, horario)', 'textarea']] },
-  banderas: { titulo: 'Banderas rojas', campos: [['presentes', '¿Presenta banderas rojas?', 'select', ['no', 'sí', 'en estudio']], ['texto', 'Detalle y conducta tomada', 'textarea']] },
+  banderas: { titulo: 'Banderas rojas', campos: [['presentes', '¿Presenta banderas rojas?', 'select', ['sin evaluar', 'no', 'sí', 'en estudio']], ['texto', 'Detalle y conducta tomada', 'textarea']] },
   evaluacion: { titulo: 'Evaluación inicial', campos: [['fecha', 'Fecha', 'date'], ['area', 'Área principal', 'select', AREAS], ['eva', 'Dolor actual (EVA 0–10)', 'number'], ['motivo', 'Motivo de consulta (en palabras del paciente)', 'textarea'], ['inicio', 'Historia del problema actual', 'textarea'], ['hallazgos', 'Examen físico: observación, palpación, rango articular, fuerza, pruebas especiales', 'textarea'], ['funcion', 'Evaluación funcional (marcha, transferencias, AVD)', 'textarea']] },
   plan: { titulo: 'Plan de tratamiento (FITT)', campos: [['frecuencia', 'Frecuencia (sesiones por semana y duración total)'], ['intensidad', 'Intensidad (carga, dolor tolerado, esfuerzo percibido)'], ['tiempo', 'Tiempo (minutos por sesión)'], ['tipo', 'Tipo (intervenciones y ejercicios)', 'textarea'], ['domicilio', 'Indicaciones para la casa', 'textarea']] },
   alta: { titulo: 'Alta', campos: [['fecha', 'Fecha de alta', 'date'], ['motivo', 'Motivo', 'select', ['', 'Objetivos logrados', 'Término de sesiones indicadas', 'Derivación a otro profesional', 'Abandono', 'Otro']], ['estado', 'Estado al alta', 'textarea']] },
@@ -300,7 +300,7 @@ const formSeccion = (p, key) => `<form class="card" data-sec="${key}"><h3>${SECC
 function guardarSeccion(p, key, form) {
   const nuevo = { ...p[key], ...Object.fromEntries(new FormData(form)) };
   if (JSON.stringify(nuevo) === JSON.stringify(p[key])) { toast('Sin cambios'); return; }
-  const vacio = Object.values(p[key]).every(v => !v || v === 'no');
+  const vacio = Object.values(p[key]).every(v => !v || v === 'no' || v === 'sin evaluar');
   if (!vacio) registrar(p, SECCIONES[key]?.titulo || key, p[key]);
   p[key] = nuevo; save(); toast('Guardado'); render();
 }
@@ -352,6 +352,7 @@ function faltantes(p) {
   // art. 6 letra d: decisiones del paciente, como consentimientos y rechazos
   falta(!cons.length, 'norma', 'Registrar el consentimiento o el rechazo', 'ficha');
   falta(cons.some(c => c.decision === 'pendiente'), 'norma', 'Hay un consentimiento por firmar', 'ficha');
+  falta(p.banderas.presentes === 'sin evaluar', 'clinico', 'Preguntar por banderas rojas', 'ficha');
   falta(no(p.antecedentes.morbidos) && no(p.antecedentes.quirurgicos), 'clinico', 'Antecedentes (si no tiene, escríbelo)', 'ficha');
   falta(no(p.farmacos.texto), 'clinico', 'Fármacos (si no usa, escríbelo)', 'ficha');
   falta(no(p.evaluacion.motivo) || no(p.evaluacion.hallazgos), 'clinico', 'Evaluación inicial: motivo y examen', 'evaluacion');
@@ -861,7 +862,7 @@ function vistaPaciente(id, tab) {
     <div class="cab-fila"><div class="av grande">${esc(iniciales(p.datos.nombre))}</div><div><h1>${esc(p.datos.nombre || 'Paciente nuevo')}</h1>
     <p class="sub">${[e != null ? e + ' años' : '', p.datos.rut, p.datos.prevision, p.evaluacion.area].filter(Boolean).map(esc).join(' · ') || 'Completa la ficha'}${p.estado === 'alta' ? ' · <em class="tag">alta</em>' : ''}${p.demo ? ' · <em class="tag">ejemplo ficticio</em>' : ''}</p></div>
     <div class="cab-acc"><button class="btn sec" data-act="cita-pac" data-id="${p.id}">Agendar</button><button class="btn" data-act="nueva-sesion" data-id="${p.id}">+ Sesión</button></div></div>
-    ${p.banderas.presentes !== 'no' ? `<div class="alerta">⚑ Banderas rojas: <b>${esc(p.banderas.presentes)}</b>. ${esc(p.banderas.texto)}</div>` : ''}
+    ${!['no', 'sin evaluar'].includes(p.banderas.presentes) ? `<div class="alerta">⚑ Banderas rojas: <b>${esc(p.banderas.presentes)}</b>. ${esc(p.banderas.texto)}</div>` : ''}
     <nav class="tabs">${TABS.map(([k, t]) => `<a href="#/p/${p.id}/${k}" class="${tab === k ? 'on' : ''}">${t}</a>`).join('')}</nav></header>`;
   const vistas = { resumen: tabResumen, ficha: tabFicha, evaluacion: tabEvaluacion, diagnostico: tabDiagnostico, plan: tabPlan, sesiones: tabSesiones, escalas: tabEscalas, informes: tabInformes, historial: tabHistorial };
   return cab + `<div class="tab-cuerpo" data-pac="${p.id}">${(vistas[tab] || tabResumen)(p)}</div>`;
@@ -1071,7 +1072,7 @@ function vistaInforme(id, tipo) {
       <div class="h-tipo"><small>${alta ? 'Informe de alta' : 'Informe kinésico'}</small><b>${fFecha(todayISO())}</b></div></header>
     <section class="h-blq dos"><div><h4>Paciente</h4><p><b>${esc(p.datos.nombre)}</b><br>${[docTxt(p), e != null ? e + ' años' : '', p.datos.prevision].filter(Boolean).map(esc).join(' · ')}</p></div>
       <div><h4>Derivación</h4><p>${p.derivacion.medico ? 'Dr(a). ' + esc(p.derivacion.medico) : '—'}${p.derivacion.especialidad ? ', ' + esc(p.derivacion.especialidad) : ''}<br>Diagnóstico médico: <b>${esc(p.derivacion.diagnostico || '—')}</b></p></div></section>
-    ${[p.antecedentes.morbidos, p.antecedentes.quirurgicos, p.farmacos.texto].some(Boolean) || p.banderas.presentes !== 'no' ? `<section class="h-blq dos"><div><h4>Antecedentes y fármacos</h4><p>${[['Mórbidos', p.antecedentes.morbidos], ['Quirúrgicos', p.antecedentes.quirurgicos], ['Fármacos', p.farmacos.texto]].filter(x => x[1]).map(([a, b]) => `<b>${a}:</b> ${nl(b)}`).join('<br>') || '—'}</p></div><div><h4>Banderas rojas</h4><p>${p.banderas.presentes === 'no' ? 'No se pesquisan.' : `<b>${esc(p.banderas.presentes)}</b>. ${nl(p.banderas.texto)}`}</p></div></section>` : ''}
+    ${[p.antecedentes.morbidos, p.antecedentes.quirurgicos, p.farmacos.texto].some(Boolean) || p.banderas.presentes !== 'no' ? `<section class="h-blq dos"><div><h4>Antecedentes y fármacos</h4><p>${[['Mórbidos', p.antecedentes.morbidos], ['Quirúrgicos', p.antecedentes.quirurgicos], ['Fármacos', p.farmacos.texto]].filter(x => x[1]).map(([a, b]) => `<b>${a}:</b> ${nl(b)}`).join('<br>') || '—'}</p></div><div><h4>Banderas rojas</h4><p>${p.banderas.presentes === 'no' ? 'No se pesquisan.' : p.banderas.presentes === 'sin evaluar' ? `Sin evaluar. ${nl(p.banderas.texto)}` : `<b>${esc(p.banderas.presentes)}</b>. ${nl(p.banderas.texto)}`}</p></div></section>` : ''}
     <section class="h-blq"><h4>Evaluación inicial${p.evaluacion.fecha ? ' · ' + fFecha(p.evaluacion.fecha) : ''}</h4><p>${nl(p.evaluacion.motivo)}${p.evaluacion.hallazgos ? '<br>' + nl(p.evaluacion.hallazgos) : ''}${p.evaluacion.funcion ? '<br>' + nl(p.evaluacion.funcion) : ''}</p></section>
     <section class="h-blq"><h4>Diagnóstico kinésico</h4><p>${nl(p.cif.prosa) || '—'}</p></section>
     ${obj.length ? `<section class="h-blq"><h4>Objetivos</h4><ol>${obj.map(o => `<li>Se plantea que el paciente logre ${esc(o.texto)}${o.plazo ? ` en ${esc(o.plazo)} semanas` : ''}. <em class="o-${o.estado.replace(' ', '-')}">${esc(o.estado)}</em></li>`).join('')}</ol></section>` : ''}
@@ -1497,7 +1498,7 @@ function cargarDemo() {
   const hoy = todayISO(), d = n => addDays(hoy, n);
   const mk = (datos, der, ev, cif, objs, plan, evas, extra) => {
     const p = nuevoPaciente(); p.demo = true; Object.assign(p.datos, datos); Object.assign(p.derivacion, der); Object.assign(p.evaluacion, ev); Object.assign(p.cif, cif); Object.assign(p.plan, plan);
-    p.antecedentes.morbidos = 'Sin antecedentes relevantes (dato ficticio).'; p.farmacos.texto = 'Paracetamol 500 mg SOS (dato ficticio).';
+    p.antecedentes.morbidos = 'Sin antecedentes relevantes (dato ficticio).'; p.banderas.presentes = 'no'; p.farmacos.texto = 'Paracetamol 500 mg SOS (dato ficticio).';
     p.objetivos = objs.map(([texto, plazo, estado, tipo]) => ({ id: uid(), texto, plazo, estado, tipo: tipo || 'específico' }));
     S.pacientes.push(p);
     evas.forEach(([dia, pre, post], i) => {
