@@ -293,6 +293,12 @@ body.modo-entrada{background:radial-gradient(1200px 600px at 20% -10%,#26C6DA 0%
 .cita.est-op-agendado{border-left-color:var(--p4)} .cita.est-op-realizado{border-left-color:var(--peor)}
 .cita.est-op-pagado{border-left-color:var(--mejor)} .cita.est-op-cancelado,.cita.est-op-anulado{border-left-color:var(--linea);opacity:.6}
 .cita.est-op-anulado .nombre,.cita.est-op-anulado .op-monto b{text-decoration:line-through}
+/* operativos y tutorías por estado, con los mismos colores que las citas */
+.opc-agendado{--ec:#FFC400;--ef:#FFF0B0;--et:#0E2A2E} .opc-realizado{--ec:#0277BD;--ef:#CDEBFF;--et:#fff} .opc-pagado{--ec:#12873F;--ef:#CFF5DC;--et:#fff} .opc-cancelado{--ec:#546E7A;--ef:#E9EEF0;--et:#fff}
+.cita[class*=" opc-"]{background:var(--ef);border-left:7px solid var(--ec);opacity:1}
+.cita[class*=" opc-"] small{color:#3E5357} .cita[class*=" opc-"] .hora b{color:var(--tinta)} .cita[class*=" opc-"] .peor{color:#8A4300}
+.cita select[data-act="estado-op"],.cita select[data-act="estado-tut"]{background:var(--ec);color:var(--et);border-color:var(--ec);font-weight:700} .cita select[data-act="estado-op"] option,.cita select[data-act="estado-tut"] option{background:#fff;color:var(--tinta)}
+.op-grupo{display:flex;align-items:center;gap:.45rem;margin:.5rem 0 -.1rem;font-size:.95rem} .op-grupo i{width:13px;height:13px;border-radius:4px;background:var(--ec)} .op-grupo b{background:var(--ec);color:var(--et);border-radius:99px;padding:.05rem .5rem;font-size:.8rem}
 .cita.gasto{border-left-color:var(--peor)}
 .op-agenda{text-decoration:none;color:inherit;border-left-color:#5E35B1;background:linear-gradient(90deg,#F3EFFB,var(--blanco) 40%)} .op-agenda .hora b{color:#5E35B1}
 .chip-op{background:#EDE7F6!important;color:#4527A0!important}

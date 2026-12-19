@@ -357,9 +357,9 @@ function vistaAgenda() {
   const dias = agendaVista === 'dia' ? [agendaDia] : [...Array(7)].map((_, i) => addDays(lunes, i));
   const citasDia = d => S.citas.filter(c => c.fecha === d).sort((a, b) => a.hora.localeCompare(b.hora));
   const opsDia = d => (S.operativos || []).filter(o => o.fecha === d && !o.anulado && o.estado !== 'cancelado');
-  const tarjOpAgenda = o => `<a class="cita op op-agenda" href="#/operativos" data-act="op-ir" data-k="${periodoDe(o.fecha).clave}"><div class="hora"><b>${esc(o.hora || '—')}</b><small>Operativo</small></div><div class="info"><span class="nombre">${esc(o.empresa)}</span><small>${esc(o.caja || 'Sin caja')} · ${esc(o.modalidad)}${o.lugar ? ' · ' + esc(o.lugar) : ''}</small></div></a>`;
+  const tarjOpAgenda = o => `<a class="cita op op-agenda" href="#/operativos" data-act="op-ir" data-k="${periodoDe(o.fecha).clave}"><div class="hora"><b>${esc(o.hora || '—')}</b><small>Operativo</small></div><div class="info"><span class="nombre">${esc(o.empresa)}</span><small>${esc(o.caja || 'Sin caja')} · ${esc(o.modalidad)}${o.lugar ? ' · ' + esc(o.lugar) : ''}</small><em class="tag-est opc-${o.estado}">${OP_ESTADOS[o.estado]}</em></div></a>`;
   const tutsDia = d => S.tutorias.filter(t => t.fecha === d && !t.anulado && t.estado !== 'cancelada').sort((a, b) => a.hora.localeCompare(b.hora));
-  const tarjTutAgenda = t => `<a class="cita op op-agenda tut-agenda" href="#/tutorias" data-act="tut-ir" data-k="${mesDe(t.fecha)}"><div class="hora"><b>${esc(t.hora || '—')}</b><small>Tutoría</small></div><div class="info"><span class="nombre">${esc(t.ramo)}</span><small>${fHoras(+t.horas || 0)}${t.lugar ? ' · ' + esc(t.lugar) : ''}</small></div></a>`;
+  const tarjTutAgenda = t => `<a class="cita op op-agenda tut-agenda" href="#/tutorias" data-act="tut-ir" data-k="${mesDe(t.fecha)}"><div class="hora"><b>${esc(t.hora || '—')}</b><small>Tutoría</small></div><div class="info"><span class="nombre">${esc(t.ramo)}</span><small>${fHoras(+t.horas || 0)}${t.lugar ? ' · ' + esc(t.lugar) : ''}</small><em class="tag-est opc-${TUT_COLOR[t.estado]}">${TUT_ESTADOS[t.estado]}</em></div></a>`;
   const delDia = citasDia(hoy);
   const titulo = agendaVista === 'dia' ? fFechaLarga(agendaDia) : `Semana del ${fFecha(lunes)}`;
   const cuerpo = agendaVista === 'dia'
@@ -804,7 +804,7 @@ function tabHistorial(p) {
    Valor por paciente y mínimo se pueden cambiar en "Condiciones de pago" si la empresa los cambia;
    cada operativo guarda el valor con que se agendó. */
 const OP_MODALIDADES = ['Masaje en silla o camilla', 'Evaluación kinésica'];
-const OP_ESTADOS = { agendado: 'Agendado', realizado: 'Realizado', pagado: 'Pagado', cancelado: 'Cancelado' };
+const OP_ESTADOS = { agendado: 'Por realizar', realizado: 'Realizado', pagado: 'Pagado', cancelado: 'Cancelado' };
 const OP_KPI = [['kpiOperativa', 'Responsabilidad operativa', 10], ['kpiRegistro', 'Registro en plataforma', 20], ['kpiCalidad', 'Calidad de servicio e imagen', 20]];
 const GASTO_CAT = ['Transporte', 'Materiales', 'Alimentación', 'Teléfono e internet', 'Otro'];
 const clp = n => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(Math.round(n || 0));
@@ -879,7 +879,7 @@ function vistaOperativos() {
   <div class="card"><div class="card-cab"><h3>Últimos 6 períodos</h3><small><i class="pt ing"></i> te pagan · <i class="pt gas"></i> gastos · lo que te queda</small></div>
     <div class="op-barras">${barras}</div><p class="sub">Cada barra es un período del 21 al 20, con el mes en que te pagan.</p></div>
   <h3 class="op-tit">Operativos del período</h3>
-  <section class="lista-citas">${opsDe(clave).length ? opsDe(clave).map(tarjetaOp).join('') : `<div class="vacio"><b>Sin operativos en este período.</b><span>Agenda uno con "+ Operativo".</span></div>`}</section>
+  <section class="lista-citas">${opsDe(clave).length ? gruposOp(opsDe(clave)) : `<div class="vacio"><b>Sin operativos en este período.</b><span>Agenda uno con "+ Operativo".</span></div>`}</section>
   <h3 class="op-tit">Gastos del período</h3>
   <section class="lista-citas">${gastosDe(clave).map(tarjetaGasto).join('') || `<div class="vacio"><b>Sin gastos en este período.</b><span>Anota bencina, materiales u otros con "+ Gasto".</span></div>`}</section>
   <form class="card" data-opcfg><h3>Condiciones de pago</h3><p class="sub">Se usan al agendar un operativo nuevo. Los que ya agendaste guardan su propio valor.</p><div class="grid-campos">
@@ -888,12 +888,19 @@ function vistaOperativos() {
     <p class="sub">Descuentos por KPI, que se suman: ${OP_KPI.map(([, n, p]) => `${n} −${p} %`).join(' · ')}. Te pagan a más tardar el día 5 del mes siguiente al cierre del período (el día 20).</p>
     <div class="acciones"><button class="btn">Guardar condiciones</button></div></form>`;
 }
+// los operativos del período, separados por estado (cada grupo con su color)
+function gruposOp(ops) {
+  return [['agendado', 'Por realizar'], ['realizado', 'Realizados, por cobrar'], ['pagado', 'Pagados'], ['cancelado', 'Cancelados y anulados']].map(([k, t]) => {
+    const g = ops.filter(o => (o.anulado ? 'cancelado' : o.estado) === k);
+    return g.length ? `<h4 class="op-grupo opc-${k}"><i></i>${t} <b>${g.length}</b></h4>${g.map(tarjetaOp).join('')}` : '';
+  }).join('');
+}
 function tarjetaOp(o) {
   const c = calcOp(o), at = o.atendidos === '' || o.atendidos == null ? null : +o.atendidos;
   const detalle = o.anulado ? `Anulado: ${esc(o.anulado.motivo)}`
     : o.estado === 'cancelado' ? 'Cancelado: no suma al pago'
     : `${at ?? `${+o.agendados || 0} agendados`}${at != null ? ` de ${+o.agendados || 0} pacientes` : ''} · ${c.cobrables > (at ?? (+o.agendados || 0)) ? `se paga el mínimo de ${c.cobrables}` : `${c.cobrables} × ${clp(o.valor)}`}${c.pct ? ` · <span class="peor">KPI −${c.pct} %</span>` : ''}`;
-  return `<article class="cita op est-op-${o.anulado ? 'anulado' : o.estado}">
+  return `<article class="cita op est-op-${o.anulado ? 'anulado' : o.estado} opc-${o.anulado ? 'cancelado' : o.estado}">
     <div class="hora"><b>${dObj(o.fecha).getDate()}</b><small>${dObj(o.fecha).toLocaleDateString('es-CL', { month: 'short', weekday: 'short' })}${o.hora ? ' · ' + esc(o.hora) : ''}</small></div>
     <div class="info"><span class="nombre">${esc(o.empresa || 'Empresa sin nombre')}</span>
       <small>${esc(o.caja || 'Sin caja')} · ${esc(o.modalidad)}${o.lugar ? ' · ' + esc(o.lugar) : ''}</small>
@@ -1014,14 +1021,22 @@ function vistaTutorias() {
   </section>
   ${atrasadas.length ? `<div class="banner"><span>${atrasadas.length === 1 ? 'Hay 1 tutoría que ya pasó' : `Hay ${atrasadas.length} tutorías que ya pasaron`} y ${atrasadas.length === 1 ? 'sigue' : 'siguen'} "Por hacer".</span><button class="btn mini" data-act="tut-hechas">Marcar como hechas</button></div>` : ''}
   ${porPagar.length ? `<div class="banner suave"><span>Te deben <b>${clp(sum(porPagar.map(brutoTut)))}</b> de ${plural(porPagar.length, 'tutoría', 'tutorías')} de este mes${S.config.tutBoleta ? ', antes de la retención' : ''}.</span><button class="btn mini" data-act="tut-pagadas">Ya me pagaron</button></div>` : ''}
-  <section class="lista-citas">${lista.map(tarjetaTut).join('') || `<div class="vacio"><b>Sin tutorías este mes.</b><span>Agrega una con "+ Tutoría". Si es todas las semanas, se repite sola.</span></div>`}</section>
+  <section class="lista-citas">${gruposTut(lista) || `<div class="vacio"><b>Sin tutorías este mes.</b><span>Agrega una con "+ Tutoría". Si es todas las semanas, se repite sola.</span></div>`}</section>
   <form class="card" data-tutcfg><h3>Condiciones de pago</h3><p class="sub">El valor se usa en las tutorías nuevas; las que ya agendaste guardan el suyo. El mes de pago se aplica a todas las que aún no te pagan.</p><div class="grid-campos">
     <label class="campo"><span>Valor por hora ($)</span><input type="number" name="tutValor" min="0" step="1" value="${tutValor()}"></label>
     <label class="campo"><span>¿Cuándo te pagan?</span><select name="tutDesfase">${Object.entries(TUT_PAGO).map(([k, n]) => `<option value="${k}" ${+k === tutDesfase() ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
     <div class="acciones"><button class="btn">Guardar condiciones</button></div></form>`;
 }
+// las tutorías usan los mismos grupos y colores que los operativos
+const TUT_COLOR = { agendada: 'agendado', realizada: 'realizado', pagada: 'pagado', cancelada: 'cancelado' };
+function gruposTut(tuts) {
+  return [['agendada', 'Por hacer'], ['realizada', 'Hechas, por cobrar'], ['pagada', 'Pagadas'], ['cancelada', 'Canceladas y anuladas']].map(([k, n]) => {
+    const g = tuts.filter(t => (t.anulado ? 'cancelada' : t.estado) === k);
+    return g.length ? `<h4 class="op-grupo opc-${TUT_COLOR[k]}"><i></i>${n} <b>${g.length}</b></h4>${g.map(tarjetaTut).join('')}` : '';
+  }).join('');
+}
 function tarjetaTut(t) {
-  return `<article class="cita op est-op-${t.anulado ? 'anulado' : { agendada: 'agendado', realizada: 'realizado', pagada: 'pagado', cancelada: 'cancelado' }[t.estado]}">
+  return `<article class="cita op est-op-${t.anulado ? 'anulado' : TUT_COLOR[t.estado]} opc-${t.anulado ? 'cancelado' : TUT_COLOR[t.estado]}">
     <div class="hora"><b>${dObj(t.fecha).getDate()}</b><small>${dObj(t.fecha).toLocaleDateString('es-CL', { month: 'short', weekday: 'short' })}${t.hora ? ' · ' + esc(t.hora) : ''}</small></div>
     <div class="info"><span class="nombre">${esc(t.ramo)}</span>
       <small>${fHoras(+t.horas || 0)} × ${clp(t.valor)}${t.lugar ? ' · ' + esc(t.lugar) : ''}${t.nota ? ' · ' + esc(t.nota) : ''}</small>
