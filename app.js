@@ -92,7 +92,7 @@ function estadoVacio(nombre) {
 function nuevoPaciente() {
   return {
     id: uid(), creado: nowISO(), estado: 'activo', demo: false,
-    datos: { nombre: '', rut: '', nacimiento: '', sexo: '', telefono: '', direccion: '', comuna: '', prevision: '', ocupacion: '', contacto: '' },
+    datos: { nombre: '', docTipo: 'RUT', rut: '', nacimiento: '', sexo: '', telefono: '', correo: '', direccion: '', comuna: '', prevision: '', ocupacion: '', contacto: '', representante: '' },
     derivacion: { medico: '', especialidad: '', fecha: '', diagnostico: '', indicacion: '' },
     antecedentes: { morbidos: '', quirurgicos: '', otros: '' },
     farmacos: { texto: '' },
@@ -100,6 +100,7 @@ function nuevoPaciente() {
     evaluacion: { fecha: '', area: '', motivo: '', inicio: '', eva: '', hallazgos: '', funcion: '' },
     cif: { estructura: '', actividad: '', participacion: '', contexto: '', prosa: '' },
     objetivos: [],
+    consentimientos: [],
     plan: { frecuencia: '', intensidad: '', tiempo: '', tipo: '', domicilio: '' },
     alta: { fecha: '', motivo: '', estado: '' },
     historial: [],
@@ -269,7 +270,8 @@ function modal(html, onSubmit) {
   document.body.appendChild(w);
   const cerrar = () => w.remove();
   w.querySelector('[data-x]').onclick = cerrar;
-  w.onclick = e => { if (e.target === w) cerrar(); };
+  let escrito = false; w.addEventListener('input', () => { escrito = true; });
+  w.onclick = e => { if (e.target !== w) return; if (escrito) toast('Tienes cambios sin guardar. Para salir, aprieta Cancelar'); else cerrar(); };
   w.querySelector('form').onsubmit = async e => { e.preventDefault(); const ok = await onSubmit(Object.fromEntries(new FormData(e.target)), e.target); if (ok !== false) cerrar(); };
   setTimeout(() => w.querySelector('input,textarea,select')?.focus(), 30);
 }
@@ -277,7 +279,7 @@ function toast(t) { const d = document.createElement('div'); d.className = 'toas
 
 /* ---------- formularios genéricos ---------- */
 const SECCIONES = {
-  datos: { titulo: 'Datos personales', campos: [['nombre', 'Nombre completo'], ['rut', 'RUT'], ['nacimiento', 'Fecha de nacimiento', 'date'], ['sexo', 'Sexo', 'select', ['', 'Femenino', 'Masculino', 'Otro']], ['telefono', 'Teléfono', 'tel'], ['direccion', 'Dirección de atención'], ['comuna', 'Comuna'], ['prevision', 'Previsión', 'select', ['', 'FONASA', 'ISAPRE', 'Particular', 'Otra']], ['ocupacion', 'Ocupación'], ['contacto', 'Contacto de emergencia']] },
+  datos: { titulo: 'Datos personales', campos: [['nombre', 'Nombre completo'], ['docTipo', 'Tipo de documento', 'select', ['RUT', 'Pasaporte', 'Otro documento']], ['rut', 'Número de documento'], ['nacimiento', 'Fecha de nacimiento', 'date'], ['sexo', 'Sexo', 'select', ['', 'Femenino', 'Masculino', 'Otro']], ['telefono', 'Teléfono', 'tel'], ['correo', 'Correo'], ['direccion', 'Domicilio'], ['comuna', 'Comuna'], ['prevision', 'Previsión', 'select', ['', 'FONASA', 'ISAPRE', 'Particular', 'Otra']], ['ocupacion', 'Ocupación'], ['contacto', 'Contacto de emergencia'], ['representante', 'Representante legal o apoderado (si corresponde)']] },
   derivacion: { titulo: 'Derivación', campos: [['medico', 'Médico que deriva'], ['especialidad', 'Especialidad'], ['fecha', 'Fecha de la orden', 'date'], ['diagnostico', 'Diagnóstico médico', 'textarea'], ['indicacion', 'Indicación médica (n° de sesiones, observaciones)', 'textarea']] },
   antecedentes: { titulo: 'Antecedentes', campos: [['morbidos', 'Mórbidos', 'textarea'], ['quirurgicos', 'Quirúrgicos', 'textarea'], ['otros', 'Hábitos, actividad física y contexto social', 'textarea']] },
   farmacos: { titulo: 'Fármacos', campos: [['texto', 'Fármacos en uso (nombre, dosis, horario)', 'textarea']] },
@@ -303,16 +305,156 @@ function guardarSeccion(p, key, form) {
   p[key] = nuevo; save(); toast('Guardado'); render();
 }
 
+/* ---------- RUT ----------
+   Dígito verificador, módulo 11: de derecha a izquierda se multiplica por 2,3,4,5,6,7 (y se repite); 11 − resto; 11 → 0, 10 → K. */
+const limpiarRut = r => String(r || '').replace(/[.\-\s]/g, '').toUpperCase();
+function rutValido(r) {
+  const x = limpiarRut(r); if (!/^\d{6,8}[\dK]$/.test(x)) return false;
+  let suma = 0, m = 2; for (const d of x.slice(0, -1).split('').reverse()) { suma += +d * m; m = m === 7 ? 2 : m + 1; }
+  const dv = 11 - suma % 11; return x.slice(-1) === (dv === 11 ? '0' : dv === 10 ? 'K' : String(dv));
+}
+const formatoRut = r => { const x = limpiarRut(r); return x.slice(0, -1).replace(/\B(?=(\d{3})+$)/g, '.') + '-' + x.slice(-1); };
+const esRut = d => (d.docTipo || 'RUT') === 'RUT';
+const docTxt = p => p.datos.rut ? `${p.datos.docTipo || 'RUT'} ${p.datos.rut}` : '';
+/* Avisa bajo el campo si el RUT no calza o si ya hay otra ficha con él. No impide guardar. */
+function avisoRut(f) {
+  const r = f.elements.rut, tipo = f.elements.docTipo?.value || 'RUT'; let msg = '';
+  if (r.value.trim() && tipo === 'RUT') { if (rutValido(r.value)) r.value = formatoRut(r.value); else msg = 'Este RUT no calza con su dígito verificador. Revísalo.'; }
+  const propio = f.closest('[data-pac]')?.dataset.pac, cfg = f.dataset.cfg !== undefined;
+  const otro = !msg && !cfg && r.value.trim() && S.pacientes.find(x => x.id !== propio && limpiarRut(x.datos.rut) === limpiarRut(r.value));
+  if (otro) msg = `Ya existe una ficha con este documento: ${otro.datos.nombre}.`;
+  let el = r.parentElement.querySelector('.pista'); if (!el) { el = document.createElement('small'); el.className = 'pista'; el.setAttribute('aria-live', 'polite'); r.after(el); }
+  el.textContent = msg; r.classList.toggle('malo', !!msg);
+  return msg;
+}
+document.addEventListener('change', e => { const f = e.target.form; if (f && ['rut', 'docTipo'].includes(e.target.name) && f.elements.rut) avisoRut(f); });
+
+/* ---------- qué le falta a la ficha ----------
+   "norma": datos que pide el Reglamento sobre Fichas Clínicas (Decreto 41 de 2012, MINSAL, art. 6, letras a, c y d).
+   "clinico": lo que conviene tener para una ficha kinésica completa; no es una lista legal. */
+function faltantes(p) {
+  const d = p.datos, e = edad(d.nacimiento), l = [], no = v => !String(v ?? '').trim();
+  const falta = (cond, g, t, tab) => { if (cond) l.push({ g, t, tab }); };
+  falta(no(d.nombre), 'norma', 'Nombre completo', 'ficha');
+  falta(no(d.rut), 'norma', 'Número de documento', 'ficha');
+  falta(!no(d.rut) && esRut(d) && !rutValido(d.rut), 'norma', 'Revisar el RUT: no calza con su dígito verificador', 'ficha');
+  falta(no(d.nacimiento), 'norma', 'Fecha de nacimiento', 'ficha');
+  falta(no(d.sexo), 'norma', 'Sexo', 'ficha');
+  falta(no(d.direccion), 'norma', 'Domicilio', 'ficha');
+  falta(no(d.telefono) && no(d.correo), 'norma', 'Teléfono o correo', 'ficha');
+  falta(no(d.ocupacion), 'norma', 'Ocupación', 'ficha');
+  falta(no(d.prevision), 'norma', 'Previsión', 'ficha');
+  falta(e != null && e < 18 && no(d.representante), 'norma', 'Representante legal (es menor de edad)', 'ficha');
+  const ses = S.sesiones.filter(s => s.pacienteId === p.id && !s.anulada);
+  const sin = citasDe(p.id).filter(c => c.estado === 'asistio' && c.fecha <= todayISO() && !ses.some(s => s.citaId === c.id || s.fecha === c.fecha)).length;
+  falta(sin, 'norma', `${plural(sin, 'cita atendida', 'citas atendidas')} sin evolución escrita`, 'sesiones');
+  const cons = consentVigentes(p);
+  // art. 6 letra d: decisiones del paciente, como consentimientos y rechazos
+  falta(!cons.length, 'norma', 'Registrar el consentimiento o el rechazo', 'ficha');
+  falta(cons.some(c => c.decision === 'pendiente'), 'norma', 'Hay un consentimiento por firmar', 'ficha');
+  falta(no(p.antecedentes.morbidos) && no(p.antecedentes.quirurgicos), 'clinico', 'Antecedentes (si no tiene, escríbelo)', 'ficha');
+  falta(no(p.farmacos.texto), 'clinico', 'Fármacos (si no usa, escríbelo)', 'ficha');
+  falta(no(p.evaluacion.motivo) || no(p.evaluacion.hallazgos), 'clinico', 'Evaluación inicial: motivo y examen', 'evaluacion');
+  falta(no(p.cif.prosa), 'clinico', 'Diagnóstico kinésico', 'diagnostico');
+  falta(!p.objetivos.some(o => !o.anulado), 'clinico', 'Objetivos', 'diagnostico');
+  falta(no(p.plan.tipo) && no(p.plan.frecuencia), 'clinico', 'Plan de tratamiento', 'plan');
+  return l;
+}
+function tarjetaFaltantes(p) {
+  const l = faltantes(p); if (!l.length) return '<p class="ficha-ok">✓ Sin pendientes detectados</p>';
+  const grupo = (g, t) => { const x = l.filter(y => y.g === g); return x.length ? `<div><h4>${t}</h4><ul>${x.map(y => `<li><a href="#/p/${p.id}/${y.tab}">${esc(y.t)}</a></li>`).join('')}</ul></div>` : ''; };
+  return `<details class="falta"><summary><b>${l.length === 1 ? 'Falta 1 cosa' : `Faltan ${l.length} cosas`}</b><span>Parte por: ${esc(l[0].t)}</span></summary><div class="falta-cols">${grupo('norma', 'Lo pide el reglamento de fichas')}${grupo('clinico', 'Para una ficha completa')}</div></details>`;
+}
+
+/* ---------- consentimiento informado ----------
+   Ley 20.584: art. 10 (qué se informa) y art. 14 (es verbal por regla general; por escrito en cirugías, procedimientos
+   invasivos y los que tengan un riesgo relevante y conocido). Texto vigente revisado en el PDF de la ley que publica MINSAL.
+   No se edita ni se borra: si hay un error se anula con motivo y se registra otro. */
+const CONS_INFO = [['estado', 'Su estado de salud'], ['diagnostico', 'El posible diagnóstico'], ['alternativas', 'Las alternativas de tratamiento'], ['riesgos', 'Los riesgos'], ['pronostico', 'El pronóstico esperado']];
+const CONS_DEC = { acepta: 'Acepta', rechaza: 'Rechaza', pendiente: 'Por firmar' };
+const consentVigentes = p => (p.consentimientos || []).filter(c => !c.anulada);
+function tarjetaConsent(p) {
+  const l = [...(p.consentimientos || [])].sort((a, b) => (b.fecha + b.hora).localeCompare(a.fecha + a.hora));
+  return `<section class="card" id="consent"><div class="card-cab"><h3>Consentimiento informado</h3><button class="btn mini" data-act="nuevo-consent" data-id="${p.id}">+ Registrar</button></div>
+  ${l.length ? l.map(c => { const sinMarcar = CONS_INFO.filter(([k]) => !c.informado?.[k]).map(x => x[1].toLowerCase()); return `<article class="consent ${c.anulada ? 'anulada' : ''}"><div><b>${esc(c.procedimiento)}</b> <em class="tag-cons c-${c.decision}">${c.anulada ? 'Anulado' : CONS_DEC[c.decision]}</em></div>
+    <small>${fFecha(c.fecha)}, ${esc(c.hora)} · ${c.forma}${c.fechaRespuesta ? ', firmado el ' + fFecha(c.fechaRespuesta) : ''} · ${c.otorga === 'representante' ? 'responde ' + esc(c.quien) + ' (representante)' : 'responde el paciente'}${c.oido ? ' · se informó y se oyó al menor' : ''} · registró ${esc(c.autor)}</small>
+    ${c.info ? `<p>${nl(c.info)}</p>` : ''}${sinMarcar.length ? `<small class="peor">No quedó marcado que se explicara: ${sinMarcar.join(', ')}.</small>` : ''}${c.menor && !c.oido ? '<small class="peor">No quedó constancia de que se informó y se oyó al menor.</small>' : ''}${c.nota ? `<small>Nota: ${esc(c.nota)}</small>` : ''}
+    ${c.anulada ? `<small>Anulado el ${fStamp(c.anulada.fecha)} por ${esc(c.anulada.autor)}: ${esc(c.anulada.motivo)}</small>` : `<div class="fila-acc">${c.decision === 'pendiente' ? `<button class="btn mini" data-act="responder-consent" data-id="${c.id}" data-pac="${p.id}">Registrar respuesta</button>` : ''}${c.forma === 'escrito' ? `<a class="btn mini sec" href="#/informe/${p.id}/consent-${c.id}">Hoja para firmar</a>` : ''}<button class="lnk" data-act="anular-consent" data-id="${c.id}" data-pac="${p.id}">anular</button></div>`}</article>`; }).join('')
+    : '<p class="sub">Aún sin registro. Anota qué le explicaste y si aceptó.</p>'}</section>`;
+}
+function dialogoConsent(id) {
+  const p = pac(id), e = edad(p.datos.nacimiento), menor = e != null && e < 18, ahora = new Date();
+  modal(`<h3>Registrar consentimiento</h3><p class="sub"><b>${esc(p.datos.nombre)}</b></p><div class="grid-campos">
+    <label class="campo ancho"><span>¿Para qué tratamiento o procedimiento?</span><input name="procedimiento" value="Evaluación y tratamiento kinésico" required></label>
+    <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${todayISO()}" max="${todayISO()}" required></label>
+    <label class="campo"><span>Hora</span><input type="time" name="hora" value="${pad(ahora.getHours())}:${pad(ahora.getMinutes())}" required></label>
+    <label class="campo"><span>Forma</span><select name="forma"><option value="verbal">Verbal</option><option value="escrito">Por escrito</option></select></label>
+    <label class="campo"><span>Respuesta</span><select name="decision"><option value="acepta">Acepta</option><option value="rechaza">Rechaza</option><option value="pendiente">Por firmar (solo escrito)</option></select></label>
+    <p class="sub campo ancho cons-ley">Basta verbal en general. Va <b>por escrito</b> si el procedimiento es invasivo o tiene un riesgo relevante y conocido (Ley 20.584, art. 14).</p>
+    <fieldset class="campo ancho cons-info"><span>Marca lo que le explicaste</span>${CONS_INFO.map(([k, t]) => `<label><input type="checkbox" name="i_${k}"> ${t}</label>`).join('')}</fieldset>
+    <label class="campo ancho"><span>Qué le explicaste, con tus palabras</span><textarea name="info" rows="3" placeholder="En simple: qué harás, qué alternativas hay, qué riesgos y qué esperas lograr"></textarea></label>
+    <label class="campo"><span>¿Quién responde?</span><select name="otorga"><option value="paciente">El paciente</option><option value="representante" ${menor ? 'selected' : ''}>Su representante</option></select></label>
+    <label class="campo"><span>Nombre del representante</span><input name="quien" value="${esc(p.datos.representante || '')}"></label>
+    ${menor ? '<label class="campo ancho marca-linea"><input type="checkbox" name="oido"> Se le informó al menor y se le oyó</label>' : ''}
+    <label class="campo ancho"><span>Nota (por ejemplo, dónde guardas la hoja firmada)</span><input name="nota"></label></div>`, (d, f2) => {
+    const informado = {}; for (const [k] of CONS_INFO) { informado[k] = !!d['i_' + k]; delete d['i_' + k]; }
+    if (!d.procedimiento.trim()) { toast('Escribe para qué es'); return false; }
+    if (d.forma === 'verbal' && d.decision === 'pendiente') { toast('"Por firmar" es solo para el escrito'); return false; }
+    if (d.forma === 'escrito' && (Object.values(informado).includes(false) || !d.info.trim())) { toast('Por escrito deben ir los 5 puntos marcados y la explicación'); return false; }
+    if (d.otorga === 'representante' && !d.quien.trim()) { toast('Falta el nombre del representante'); return false; }
+    if (d.forma === 'escrito' && d.decision !== 'pendiente' && !d.nota.trim()) { toast('Anota dónde guardas la hoja firmada, o déjalo "Por firmar"'); return false; }
+    if (menor && !d.oido && !f2.dataset.visto) { f2.dataset.visto = '1'; f2.querySelector('.acciones .btn:not(.sec)').textContent = 'Registrar igual'; toast('Falta marcar que se informó y se oyó al menor'); return false; }
+    if (d.otorga === 'paciente') d.quien = '';
+    const q = pac(id); if (!q) return;
+    (q.consentimientos ||= []).push({ id: uid(), creado: nowISO(), autor: autor(), ...d, oido: !!d.oido, menor, informado });
+    save(); render(); toast(d.decision === 'pendiente' ? 'Listo: ahora abre la hoja para firmar' : 'Consentimiento registrado');
+  });
+  const f = $('.modal'), ver = () => { f.quien.closest('label').hidden = f.otorga.value !== 'representante'; };
+  f.addEventListener('input', ver); ver();
+}
+function vistaConsent(id, cid) {
+  const p = pac(id), x = p?.consentimientos?.find(y => y.id === cid); if (!x) return 'Consentimiento no encontrado';
+  const c = S.config, caja = (k, si = x.decision === k) => `<span class="caja">${si ? '✕' : ''}</span>`;
+  return `<div class="barra-informe no-print"><a href="#/p/${p.id}/ficha" class="btn sec">‹ Volver</a><span>${x.decision === 'pendiente' ? 'Imprime, conversa la hoja con el paciente y pídele que marque y firme. Después registra su respuesta en la ficha.' : 'Copia de lo registrado.'}</span><button class="btn" onclick="window.print()">Imprimir / Guardar PDF</button></div>
+  <article class="hoja">
+    <header class="h-cab">${monograma(c.nombre)}<div><b>${esc(c.nombre)}</b><span>${esc(c.titulo)}${c.rut ? ' · RUT ' + esc(c.rut) : ''}${c.registro ? ' · Reg. SIS ' + esc(c.registro) : ''}</span><span>${[c.telefono, c.email, c.ciudad].filter(Boolean).map(esc).join(' · ')}</span></div>
+      <div class="h-tipo"><small>Consentimiento informado</small><b>${fFecha(x.fecha)}</b></div></header>
+    ${x.anulada ? `<p class="choque-hoja"><b>ANULADO</b> el ${fStamp(x.anulada.fecha)}: ${esc(x.anulada.motivo)}</p>` : ''}
+    <section class="h-blq dos"><div><h4>Paciente</h4><p><b>${esc(p.datos.nombre)}</b><br>${esc(docTxt(p))}<br>Ficha ${esc(p.id)}</p></div><div><h4>Tratamiento o procedimiento</h4><p><b>${esc(x.procedimiento)}</b></p></div></section>
+    <section class="h-blq"><h4>Información entregada</h4><p>${nl(x.info) || '—'}</p><p>Se conversó sobre: ${CONS_INFO.filter(([k]) => x.informado?.[k]).map(i => i[1].toLowerCase()).join(', ') || '—'}.</p>${x.menor ? `<p>${caja('', x.oido)} Se informó al niño, niña o adolescente según su edad, y se le oyó.</p>` : ''}</section>
+    <section class="h-blq"><h4>Decisión</h4><p>Recibí esta información de forma comprensible y pude hacer preguntas. De manera libre y voluntaria:</p><p class="cons-op">${caja('acepta')} Acepto &nbsp;&nbsp;&nbsp; ${caja('rechaza')} No acepto</p></section>
+    <footer class="h-firma dos-firmas"><div><span></span><b>${esc(x.otorga === 'representante' ? x.quien : p.datos.nombre)}</b><small>${x.otorga === 'representante' ? 'Representante del paciente' : 'Paciente'} · Fecha y firma</small></div><div><span></span><b>${esc(c.nombre)}</b><small>${esc(c.titulo)} · Firma</small></div></footer>
+  </article>`;
+}
+
 /* ---------- navegación ---------- */
 const route = () => (location.hash.slice(2) || 'agenda').split('/');
-window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { if (render()) toast('Dejaste texto sin guardar. Sigue ahí si vuelves a esa pestaña'); window.scrollTo(0, 0); });
 let agendaDia = todayISO(), agendaVista = 'dia';
 
+/* Lo escrito sin guardar en la ficha se repone cada vez que se vuelve a dibujar, también si cambió de pestaña y vuelve.
+   Vive solo en la memoria: se borra al bloquear. */
+let BORRADOR = {}, hashDibujado = '';
+function juntarBorrador() {
+  const b = {}; let hay = '';
+  document.querySelectorAll('#app form[data-sec]').forEach(f => { for (const x of f.elements) if (x.name && (x.tagName === 'SELECT' ? x.selectedIndex !== Math.max(0, [...x.options].findIndex(o => o.defaultSelected)) : x.value !== x.defaultValue)) { (b[f.dataset.sec] ||= {})[x.name] = x.value; hay = f.dataset.sec; } });
+  if (hashDibujado) BORRADOR[hashDibujado] = b;
+  return hay;
+}
+function reponerBorrador() {
+  for (const [sec, vs] of Object.entries(BORRADOR[location.hash] || {})) for (const [n, v] of Object.entries(vs)) { const x = document.querySelector(`#app form[data-sec="${sec}"]`)?.elements[n]; if (x) x.value = v; }
+  hashDibujado = location.hash;
+}
 function render() {
   if (!S) return;
+  const pendiente = juntarBorrador();
+  dibujar(); reponerBorrador();
+  return pendiente;
+}
+function dibujar() {
   S.operativos ||= []; S.gastos ||= []; S.tutorias ||= [];
   const [r, id, tab] = route();
-  if (r === 'informe') { document.body.className = 'modo-informe'; $('#app').innerHTML = vistaInforme(id, tab); return; }
+  if (r === 'informe') { document.body.className = 'modo-informe'; $('#app').innerHTML = tab?.startsWith('consent-') ? vistaConsent(id, tab.slice(8)) : vistaInforme(id, tab); return; }
   document.body.className = '';
   const gs0 = $('.gs'), scroll0 = gs0 && { clave: gs0.dataset.clave, x: gs0.scrollLeft };
   const c = S.config;
@@ -681,7 +823,7 @@ function vistaSemana(dias, hoy) {
 /* ---------- PACIENTES ---------- */
 let filtro = '', verAltas = false;
 function vistaPacientes() {
-  const lista = S.pacientes.filter(p => (verAltas ? p.estado === 'alta' : p.estado === 'activo') && (p.datos.nombre + ' ' + p.datos.rut + ' ' + p.derivacion.diagnostico).toLowerCase().includes(filtro.toLowerCase()));
+  const lista = S.pacientes.filter(p => (verAltas ? p.estado === 'alta' : p.estado === 'activo') && (p.datos.nombre + ' ' + p.datos.rut + ' ' + limpiarRut(p.datos.rut) + ' ' + p.derivacion.diagnostico).toLowerCase().includes(filtro.toLowerCase()));
   return `<header class="cab"><div><p class="eyebrow">Pacientes</p><h1>${verAltas ? 'Dados de alta' : 'En tratamiento'}</h1></div><button class="btn" data-act="nuevo-paciente">+ Nuevo paciente</button></header>
   <div class="barra-agenda"><input class="buscar" placeholder="Buscar por nombre, RUT o diagnóstico" value="${esc(filtro)}" data-act="filtro">
   <div class="seg"><button class="${!verAltas ? 'on' : ''}" data-act="ver-altas" data-v="0">Activos</button><button class="${verAltas ? 'on' : ''}" data-act="ver-altas" data-v="1">Altas</button></div></div>
@@ -697,6 +839,7 @@ function colorPaciente(p) {
 }
 const leyendaEstados = () => `<div class="leyenda">${Object.entries(ESTADOS).map(([k, t]) => `<span class="est-${k}"><i></i>${t}</span>`).join('')}</div>`;
 function tarjetaPaciente(p) {
+  const nf = p.estado === 'activo' ? faltantes(p).length : 0;
   const col = colorPaciente(p);
   const ses = sesionesDe(p.id).filter(s => !s.anulada);
   const evas = ses.filter(s => s.evaPre !== '' && s.evaPre != null).map(s => +s.evaPre);
@@ -704,7 +847,7 @@ function tarjetaPaciente(p) {
   const lc = lecturaCambio('eva', ini, act);
   return `<a class="pac ${col.cls}" href="#/p/${p.id}">
     <div class="av">${esc(iniciales(p.datos.nombre))}</div>
-    <div class="pi"><b>${esc(p.datos.nombre || 'Sin nombre')}${p.demo ? ' <em class="tag">ejemplo</em>' : ''}${p.banderas.presentes === 'sí' ? ' <em class="tag rojo">bandera roja</em>' : ''}</b>
+    <div class="pi"><b>${esc(p.datos.nombre || 'Sin nombre')}${p.demo ? ' <em class="tag">ejemplo</em>' : ''}${p.banderas.presentes === 'sí' ? ' <em class="tag rojo">bandera roja</em>' : ''}${nf ? ` <em class="tag gris">${nf === 1 ? 'falta 1 dato' : `faltan ${nf} datos`}</em>` : ''}</b>
     <small>${esc(p.derivacion.diagnostico || 'Sin diagnóstico médico')} · ${esc(p.evaluacion.area || 'área sin definir')}</small>${col.tag ? `<em class="tag-est">${esc(col.tag)}</em>` : ''}</div>
     <div class="pd"><b>${ses.length}</b><small>sesiones</small></div>
     <div class="pd"><b class="${lc.cls}">${ini ?? '—'} → ${act ?? '—'}</b><small>EVA</small></div></a>`;
@@ -741,7 +884,7 @@ function tabResumen(p) {
   const obj = p.objetivos.filter(o => !o.anulado);
   const tipos = [...new Set(escalasDe(p.id).map(e => e.tipo))].filter(k => k !== 'eva');
   const proxima = S.citas.filter(c => c.pacienteId === p.id && c.fecha >= todayISO() && ['confirmada', 'pendiente'].includes(c.estado)).sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora))[0];
-  return `
+  return `${tarjetaFaltantes(p)}
   <section class="kpis">
     <div class="kpi grande"><span>Dolor (EVA)</span><b>${eva.length ? `${eva[0].y} → ${eva[eva.length - 1].y}` : '—'}</b><em class="${lc.cls}">${lc.txt || 'registra EVA en cada sesión'}</em></div>
     <div class="kpi"><span>Sesiones</span><b>${ses.length}</b><em>${p.plan.frecuencia ? esc(p.plan.frecuencia) : 'sin plan definido'}</em></div>
@@ -755,7 +898,7 @@ function tabResumen(p) {
     <div class="card"><h3>Objetivos</h3>${obj.length ? `<ul class="obj-mini">${obj.map(o => `<li class="o-${o.estado}">${esc(o.texto)}</li>`).join('')}</ul>` : `<p class="sub">Aún sin objetivos. Defínelos en "Diagnóstico y objetivos".</p>`}</div>
   </section>`;
 }
-const tabFicha = p => `<div class="pila">${['datos', 'derivacion', 'antecedentes', 'farmacos', 'banderas'].map(k => formSeccion(p, k)).join('')}
+const tabFicha = p => `<div class="pila">${tarjetaFaltantes(p)}${['datos', 'derivacion', 'antecedentes', 'farmacos', 'banderas'].map(k => formSeccion(p, k)).join('')}${tarjetaConsent(p)}
   <div class="card"><h3>Estado del tratamiento</h3><p class="sub">${p.estado === 'alta' ? `Dado de alta el ${fFecha(p.alta.fecha)}.` : 'En tratamiento.'}</p>${formSeccion(p, 'alta').replace('<form class="card"', '<form class="sin-borde"')}
   <div class="acciones">${p.estado === 'activo' ? `<button class="btn sec" data-act="dar-alta" data-id="${p.id}">Marcar como alta</button>` : `<button class="btn sec" data-act="reabrir" data-id="${p.id}">Reabrir tratamiento</button>`}</div></div>
   <div class="card"><h3>¿Era un paciente de prueba?</h3><p class="sub">Solo para fichas inventadas. Si es un paciente real, usa "Marcar como alta": su ficha se conserva.</p>
@@ -818,11 +961,19 @@ function tabSesiones(p) {
   }).reverse().join('');
   return `<div class="pila"><div class="card"><div class="card-cab"><h3>Evolución</h3><button class="btn mini" data-act="nueva-sesion" data-id="${p.id}">+ Sesión</button></div>${grafico(seriesEVA(p), { max: 10, mejor: 'baja' })}</div>${filas || '<div class="vacio"><b>Sin sesiones.</b><span>Registra la primera con "+ Sesión".</span></div>'}</div>`;
 }
+/* Lo último que se escribió antes de esa fecha, para tenerlo a la vista. Parte por el plan, que es lo que toca hoy. */
+function previaHTML(p, fecha, hora, omitir) {
+  const ses = sesionesDe(p.id).filter(x => !x.anulada && x.id !== omitir), ant = ses.filter(x => x.fecha < fecha || (x.fecha === fecha && hora && (x.hora || '') < hora)), u = ant[ant.length - 1];
+  const bloque = (t, v, cls = '') => String(v || '').trim() ? `<div class="${cls}"><h4>${t}</h4><p>${nl(v)}</p></div>` : '';
+  if (u) return { tit: `Sesión anterior · ${fDiaCorto(u.fecha)}`, html: `${u.evaPre !== '' && u.evaPre != null ? `<p class="previa-eva">EVA ${esc(u.evaPre)}${u.evaPost !== '' && u.evaPost != null ? ` → ${esc(u.evaPost)} al salir` : ''}</p>` : ''}${bloque('Lo que dejaste planeado', u.p, 'previa-plan')}${bloque('Lo que hiciste', u.intervencion)}${bloque('Análisis', u.a)}${bloque('Objetivo', u.o)}${bloque('Subjetivo', u.s)}` || '<p>Quedó sin texto.</p>' };
+  const ev = p.evaluacion, h = `${bloque('Plan de tratamiento', p.plan.tipo, 'previa-plan')}${bloque('Motivo de consulta', ev.motivo)}${bloque('Examen físico', ev.hallazgos)}${bloque('Función', ev.funcion)}`;
+  return { tit: 'Primera sesión · evaluación inicial', html: h || '<p>Aún no hay evaluación inicial escrita.</p>' };
+}
 function dialogoSesion(pacienteId, sesion, citaId) {
   const s = sesion || { fecha: todayISO(), hora: '', evaPre: '', evaPost: '', s: '', o: '', a: '', p: '', intervencion: '' };
   if (citaId) { const c = S.citas.find(x => x.id === citaId); s.fecha = c.fecha; s.hora = c.hora; }
   const ta = (k, l, ph) => `<label class="campo ancho"><span>${l}</span><textarea name="${k}" rows="3" placeholder="${ph}">${esc(s[k])}</textarea></label>`;
-  modal(`<h3>${sesion ? 'Corregir sesión' : 'Nueva sesión'}</h3>${sesion ? '<p class="sub">La versión anterior queda guardada en el historial.</p>' : ''}<div class="grid-campos">
+  modal(`<h3>${sesion ? 'Corregir sesión' : 'Nueva sesión'}</h3>${sesion ? '<p class="sub">La versión anterior queda guardada en el historial.</p>' : ''}<div class="con-previa"><details class="previa" ${innerWidth > 760 ? 'open' : ''}><summary></summary><div></div></details><div class="grid-campos">
     <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${s.fecha}" required></label>
     <label class="campo"><span>Hora</span><input type="time" name="hora" value="${esc(s.hora)}"></label>
     <label class="campo"><span>EVA al llegar (0–10)</span><input type="number" name="evaPre" min="0" max="10" value="${esc(s.evaPre)}"></label>
@@ -831,7 +982,7 @@ function dialogoSesion(pacienteId, sesion, citaId) {
     ${ta('o', 'O · Objetivo', 'Lo que mides y observas: rango, fuerza, pruebas, función')}
     ${ta('intervencion', 'Intervención realizada', 'Ejercicios, dosis, técnicas, educación')}
     ${ta('a', 'A · Análisis', '¿Avanza, se mantiene o retrocede? ¿Por qué crees que pasa?')}
-    ${ta('p', 'P · Plan', 'Qué sigue: progresión, indicaciones, próxima sesión')}</div>`, d => {
+    ${ta('p', 'P · Plan', 'Qué sigue: progresión, indicaciones, próxima sesión')}</div></div>`, d => {
     if (sesion) { sesion = S.sesiones.find(x => x.id === sesion.id) || sesion; const antes = { ...sesion }; delete antes.historial; registrar(sesion, 'Sesión ' + fFecha(sesion.fecha), antes); Object.assign(sesion, d); }
     else {
       S.sesiones.push({ id: uid(), pacienteId, creado: nowISO(), autor: autor(), citaId: citaId || null, ...d, historial: [] });
@@ -839,6 +990,8 @@ function dialogoSesion(pacienteId, sesion, citaId) {
     }
     save(); render(); toast(sesion ? 'Corrección guardada' : 'Sesión registrada');
   });
+  const f = $('.modal'), caja = f.querySelector('.previa'), ver = () => { const x = previaHTML(pac(pacienteId), f.fecha.value || s.fecha, f.hora.value || (sesion ? '' : '99'), sesion?.id); caja.firstElementChild.textContent = x.tit; caja.lastElementChild.innerHTML = x.html; };
+  f.classList.add('ancha'); f.fecha.addEventListener('change', ver); f.hora.addEventListener('change', ver); ver();
 }
 
 /* ---------- ESCALAS ---------- */
@@ -916,7 +1069,7 @@ function vistaInforme(id, tipo) {
   <article class="hoja">
     <header class="h-cab">${monograma(c.nombre)}<div><b>${esc(c.nombre)}</b><span>${esc(c.titulo)}${c.registro ? ' · Reg. SIS ' + esc(c.registro) : ''}</span><span>${[c.telefono, c.email, c.ciudad].filter(Boolean).map(esc).join(' · ')}</span></div>
       <div class="h-tipo"><small>${alta ? 'Informe de alta' : 'Informe kinésico'}</small><b>${fFecha(todayISO())}</b></div></header>
-    <section class="h-blq dos"><div><h4>Paciente</h4><p><b>${esc(p.datos.nombre)}</b><br>${[p.datos.rut ? 'RUT ' + p.datos.rut : '', e != null ? e + ' años' : '', p.datos.prevision].filter(Boolean).map(esc).join(' · ')}</p></div>
+    <section class="h-blq dos"><div><h4>Paciente</h4><p><b>${esc(p.datos.nombre)}</b><br>${[docTxt(p), e != null ? e + ' años' : '', p.datos.prevision].filter(Boolean).map(esc).join(' · ')}</p></div>
       <div><h4>Derivación</h4><p>${p.derivacion.medico ? 'Dr(a). ' + esc(p.derivacion.medico) : '—'}${p.derivacion.especialidad ? ', ' + esc(p.derivacion.especialidad) : ''}<br>Diagnóstico médico: <b>${esc(p.derivacion.diagnostico || '—')}</b></p></div></section>
     ${[p.antecedentes.morbidos, p.antecedentes.quirurgicos, p.farmacos.texto].some(Boolean) || p.banderas.presentes !== 'no' ? `<section class="h-blq dos"><div><h4>Antecedentes y fármacos</h4><p>${[['Mórbidos', p.antecedentes.morbidos], ['Quirúrgicos', p.antecedentes.quirurgicos], ['Fármacos', p.farmacos.texto]].filter(x => x[1]).map(([a, b]) => `<b>${a}:</b> ${nl(b)}`).join('<br>') || '—'}</p></div><div><h4>Banderas rojas</h4><p>${p.banderas.presentes === 'no' ? 'No se pesquisan.' : `<b>${esc(p.banderas.presentes)}</b>. ${nl(p.banderas.texto)}`}</p></div></section>` : ''}
     <section class="h-blq"><h4>Evaluación inicial${p.evaluacion.fecha ? ' · ' + fFecha(p.evaluacion.fecha) : ''}</h4><p>${nl(p.evaluacion.motivo)}${p.evaluacion.hallazgos ? '<br>' + nl(p.evaluacion.hallazgos) : ''}${p.evaluacion.funcion ? '<br>' + nl(p.evaluacion.funcion) : ''}</p></section>
@@ -1311,7 +1464,7 @@ function vistaAjustes() {
   const c = S.config, fs = 'showDirectoryPicker' in window;
   return `<header class="cab"><div><p class="eyebrow">Ajustes</p><h1>Tu consulta</h1></div></header><div class="pila">
   <form class="card" data-cfg><h3>Identidad profesional</h3><p class="sub">Aparece en el menú y en el encabezado y la firma de cada informe.</p><div class="grid-campos">
-    ${campo(['nombre', 'Nombre completo'], c.nombre)}${campo(['titulo', 'Título'], c.titulo)}${campo(['registro', 'N° de registro en Superintendencia de Salud'], c.registro)}
+    ${campo(['nombre', 'Nombre completo'], c.nombre)}${campo(['titulo', 'Título'], c.titulo)}${campo(['rut', 'Tu RUT (sale en la hoja de consentimiento)'], c.rut)}${campo(['registro', 'N° de registro en Superintendencia de Salud'], c.registro)}
     ${campo(['telefono', 'Teléfono', 'tel'], c.telefono)}${campo(['email', 'Correo', 'email'], c.email)}${campo(['ciudad', 'Ciudad o comunas de atención'], c.ciudad)}</div>
     <div class="acciones"><button class="btn">Guardar</button></div></form>
   <form class="card" data-cfg><h3>Cobros y seguimiento</h3><p class="sub">El valor y tus datos van en el mensaje del botón "Cobrar por WhatsApp" de cada cita por cobrar.</p>
@@ -1406,12 +1559,24 @@ document.addEventListener('click', async e => {
     'hoy': () => { agendaDia = todayISO(); render(); },
     'ir-dia': () => { agendaDia = b.dataset.d; agendaVista = 'dia'; render(); },
     'evolucionar': () => { const c = S.citas.find(x => x.id === id); dialogoSesion(c.pacienteId, null, id); },
-    'nuevo-paciente': () => modal(`<h3>Nuevo paciente</h3><div class="grid-campos">${campo(['nombre', 'Nombre completo'])}${campo(['rut', 'RUT'])}${campo(['telefono', 'Teléfono', 'tel'])}${campo(['direccion', 'Dirección de atención'])}</div>`, d => {
+    'nuevo-paciente': () => modal(`<h3>Nuevo paciente</h3><div class="grid-campos">${campo(['nombre', 'Nombre completo'])}${campo(['rut', 'RUT'])}${campo(['telefono', 'Teléfono', 'tel'])}${campo(['direccion', 'Domicilio'])}</div>`, (d, f) => {
       if (!d.nombre.trim()) { toast('Falta el nombre'); return false; }
+      const aviso = avisoRut(f); d.rut = f.rut.value.trim();
+      if (aviso && f.dataset.visto !== aviso + d.rut) { f.dataset.visto = aviso + d.rut; f.querySelector('.acciones .btn:not(.sec)').textContent = 'Crear igual'; return false; }
       const p = nuevoPaciente(); Object.assign(p.datos, d); S.pacientes.push(p); save(); location.hash = `#/p/${p.id}/ficha`;
     }),
     'sin-volver-todos': () => { verTodosSinVolver = !verTodosSinVolver; render(); },
     'ver-altas': () => { verAltas = b.dataset.v === '1'; render(); },
+    'nuevo-consent': () => dialogoConsent(id),
+    'responder-consent': () => modal(`<h3>Respuesta del paciente</h3><div class="grid-campos"><label class="campo"><span>Firmó que…</span><select name="decision"><option value="acepta">Acepta</option><option value="rechaza">Rechaza</option></select></label><label class="campo"><span>Fecha de la firma</span><input type="date" name="fechaRespuesta" value="${todayISO()}" max="${todayISO()}" required></label><label class="campo ancho"><span>Dónde guardas la hoja firmada</span><input name="nota" required></label></div>`, d => {
+      const p = pac(b.dataset.pac), c = p?.consentimientos.find(x => x.id === id); if (!c) return;
+      registrar(p, 'Consentimiento', { texto: c.procedimiento, estado: CONS_DEC[c.decision], fecha: c.fecha }, 'respuesta registrada'); Object.assign(c, d, { nota: [c.nota, d.nota].filter(Boolean).join(' · ') }); save(); render(); toast('Respuesta registrada');
+    }),
+    'anular-consent': () => modal(`<h3>Anular consentimiento</h3><p class="sub">No se borra: queda tachado en la ficha con el motivo.</p>${campo(['motivo', 'Motivo', 'textarea'])}`, d => {
+      if (!d.motivo.trim()) { toast('Escribe el motivo'); return false; }
+      const p = pac(b.dataset.pac), c = p?.consentimientos.find(x => x.id === id); if (!c) return;
+      registrar(p, 'Consentimiento', { texto: c.procedimiento, estado: CONS_DEC[c.decision], motivo: d.motivo }, 'anulación'); c.anulada = { fecha: nowISO(), autor: autor(), motivo: d.motivo }; save(); render();
+    }),
     'nueva-sesion': () => dialogoSesion(id),
     'editar-sesion': () => { const s = S.sesiones.find(x => x.id === id); dialogoSesion(s.pacienteId, s); },
     'anular-sesion': () => modal(`<h3>Anular sesión</h3><p class="sub">La sesión no se borra: queda tachada en la ficha y en el historial.</p>${campo(['motivo', 'Motivo de la anulación', 'textarea'])}`, d => {
@@ -1552,6 +1717,10 @@ function fusionar(local, remoto, base) {
         m.historial = hist;
       }
       if (Array.isArray(L.objetivos) && Array.isArray(R.objetivos)) { const ids = new Set(m.objetivos.map(o => o.id)); for (const o of pierde.objetivos) if (!ids.has(o.id)) m.objetivos.push(o); }
+      if (L.consentimientos?.length || R.consentimientos?.length) {   // se juntan los de ambos; una anulación o una respuesta no se pierde
+        const otros = new Map((pierde.consentimientos || []).map(c => [c.id, c]));
+        m.consentimientos = (m.consentimientos || []).map(c => { const o = otros.get(c.id); otros.delete(c.id); if (!o) return c; const base = c.decision === 'pendiente' && o.decision !== 'pendiente' ? o : c; return c.anulada || o.anulada ? { ...base, anulada: c.anulada || o.anulada } : base; }).concat([...otros.values()]);
+      }
       (m.historial ||= []).push({ fecha: nowISO(), autor: 'Sincronización', seccion: etiqueta, accion: 'conflicto entre equipos', antes: sinHist(pierde) });
       return m;
     }
@@ -1701,7 +1870,7 @@ function dialogoClaveNube() {
 async function desconectarNube() { NUBE = null; NUBE_TOKEN = null; await idb.set('nube', null); await idb.set('nube-base', {}); estadoNube('off'); render(); toast('Este equipo dejó de sincronizar. No se borró nada.'); }
 
 /* ---------- entrada: crear clave o desbloquear ---------- */
-async function bloquear() { if (saveTimer) { clearTimeout(saveTimer); await guardarYa(); } clearTimeout(nubeTimer); KEY = null; S = null; pantallaEntrada(); }
+async function bloquear() { if (saveTimer) { clearTimeout(saveTimer); await guardarYa(); } clearTimeout(nubeTimer); KEY = null; BORRADOR = {}; hashDibujado = ''; S = null; pantallaEntrada(); }
 let inactivo; const reiniciarInactivo = () => { clearTimeout(inactivo); if (KEY) inactivo = setTimeout(bloquear, 20 * 60 * 1000); };
 ['click', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, reiniciarInactivo, { passive: true }));
 
