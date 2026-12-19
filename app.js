@@ -428,9 +428,70 @@ function vistaConsent(id, cid) {
   </article>`;
 }
 
+/* ---------- apariencia: automático, claro u oscuro ----------
+   Se guarda solo en este equipo. La pone index.html antes de dibujar, para que no parpadee. */
+const temaElegido = () => { try { return localStorage.getItem('tema') || 'auto'; } catch { return 'auto'; } };
+function elegirTema(v) { try { v === 'auto' ? localStorage.removeItem('tema') : localStorage.setItem('tema', v); } catch { toast('Este navegador no deja guardar la elección'); } window.ponerTema?.(v);
+  // sin volver a dibujar: así no se pierde lo que esté escrito en Ajustes
+  document.querySelectorAll('[data-act="tema"]').forEach(b => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); }); }
+
+/* ---------- buscador general ----------
+   Busca en lo que ya está abierto en memoria; no guarda ni envía nada. Sin tildes ni mayúsculas, y con todas las palabras. */
+const LUPA = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
+function buscarTodo(q) {
+  const palabras = sinTildes(q).split(/\s+/).filter(Boolean), hoy = todayISO();
+  const calza = (...v) => { const t = sinTildes(v.join(' ')); return palabras.every(w => t.includes(w)); };
+  // RUT o teléfono escritos con o sin puntos, guion, espacios o +
+  const numero = /^[\d\s.+\-()k]+$/i.test(q) && q.replace(/\D/g, '').length >= 4 ? q.replace(/[^\dk]/gi, '').toUpperCase() : '';
+  const fechas = f => f ? `${fFechaLarga(f)} ${dObj(f).getFullYear()} ${f.split('-').reverse().join('-')} ${f.split('-').reverse().join('/')} ${f}` : '';
+  // primero lo que viene, de lo más próximo a lo más lejano; después lo pasado, de lo más reciente a lo más antiguo
+  const orden = (a, b) => { const x = a.fecha >= hoy, y = b.fecha >= hoy; if (x !== y) return x ? -1 : 1; const c = (a.fecha + (a.hora || '')).localeCompare(b.fecha + (b.hora || '')); return x ? c : -c; };
+  const tel = t => String(t || '').replace(/\D/g, ''), cuando = x => `${fFecha(x.fecha)}${x.hora ? ', ' + x.hora : ''}`;
+  return [
+    ['Pacientes', S.pacientes.filter(p => numero && (limpiarRut(p.datos.rut).includes(numero) || tel(p.datos.telefono).includes(numero)) || calza(p.datos.nombre, p.datos.rut, limpiarRut(p.datos.rut), tel(p.datos.telefono), p.datos.correo, p.datos.comuna, p.derivacion.diagnostico, p.evaluacion.area)).sort((a, b) => (a.estado === 'alta') - (b.estado === 'alta') || (a.datos.nombre || '').localeCompare(b.datos.nombre || '')).map(p => ({ t: p.datos.nombre || 'Sin nombre', s: [p.derivacion.diagnostico || 'Sin diagnóstico médico', docTxt(p)].filter(Boolean).join(' · '), cls: p.estado === 'alta' ? 'est-alta' : '', tag: p.estado === 'alta' ? 'De alta' : '', ir: () => irA(`#/p/${p.id}`) }))],
+    ['Citas', S.citas.filter(c => pac(c.pacienteId) && calza(pac(c.pacienteId).datos.nombre, c.lugar, c.nota, fechas(c.fecha), c.hora, ESTADOS[c.estado])).sort(orden).map(c => ({ t: pac(c.pacienteId).datos.nombre, s: `${cuando(c)}${c.lugar ? ' · ' + c.lugar : ''}`, cls: 'est-' + c.estado, tag: ESTADOS[c.estado], ir: () => { agendaVista = 'dia'; agendaDia = c.fecha; irA('#/agenda', c.id); } }))],
+    ['Operativos', S.operativos.filter(o => calza(o.empresa, o.caja, o.modalidad, o.lugar, o.descripcion, fechas(o.fecha), OP_ESTADOS[o.estado])).sort(orden).map(o => ({ t: o.empresa || 'Empresa sin nombre', s: [cuando(o), o.caja, o.lugar].filter(Boolean).join(' · '), cls: 'opc-' + (o.anulado ? 'cancelado' : o.estado), tag: o.anulado ? 'Anulado' : OP_ESTADOS[o.estado], ir: () => { opPeriodo = periodoDe(o.fecha).clave; irA('#/operativos', o.id); } }))],
+    ['Tutorías', S.tutorias.filter(t => calza(t.ramo, t.lugar, t.nota, fechas(t.fecha), TUT_ESTADOS[t.estado])).sort(orden).map(t => ({ t: t.ramo || 'Tutoría', s: [cuando(t), t.lugar].filter(Boolean).join(' · '), cls: 'opc-' + (t.anulado ? 'cancelado' : TUT_COLOR[t.estado]), tag: t.anulado ? 'Anulada' : TUT_ESTADOS[t.estado], ir: () => { tutMes = mesDe(t.fecha); irA('#/tutorias', t.id); } }))],
+  ].filter(g => g[1].length);
+}
+let HALLADO = '';
+function irA(hash, id = '') { HALLADO = id; if (location.hash !== hash) location.hash = hash; else { render(); mostrarHallado(); } }
+function mostrarHallado() {
+  const el = HALLADO && document.getElementById('it-' + HALLADO); HALLADO = ''; if (!el) return;
+  el.scrollIntoView({ block: 'center' }); el.classList.add('hallado');
+}
+function abrirBuscador() {
+  if (!S || $('.modal-bg')) return;
+  const antes = document.activeElement, w = document.createElement('div'); w.className = 'modal-bg busca-bg';
+  w.innerHTML = `<div class="modal busca" role="dialog" aria-modal="true" aria-label="Buscar en toda la consulta"><div class="busca-cab">${LUPA}<input type="search" role="combobox" aria-expanded="false" aria-controls="busca-res" aria-autocomplete="list" aria-label="Buscar" placeholder="Nombre, RUT, empresa, ramo, fecha…" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><button type="button" class="lnk">Cerrar</button></div><div class="busca-res"><div id="busca-res" role="listbox" aria-label="Resultados"></div><p class="sub" role="status"></p></div></div>`;
+  document.body.appendChild(w);
+  const i = $('input', w), res = $('#busca-res', w), aviso = $('[role=status]', w); let filas = [], sel = 0;
+  const cerrar = () => { w.remove(); antes?.isConnected && antes.focus({ preventScroll: true }); };
+  const marcar = n => { sel = n; res.querySelectorAll('.busca-fila').forEach((b, k) => { b.classList.toggle('sel', k === n); b.setAttribute('aria-selected', k === n); if (k === n) { b.scrollIntoView({ block: 'nearest' }); i.setAttribute('aria-activedescendant', b.id); } }); };
+  const elegir = n => { const f = filas[n]; if (!f) return; w.remove(); f.ir(); };
+  const ver = () => {
+    const q = i.value.trim(); filas = []; i.removeAttribute('aria-activedescendant');
+    const TOPE = 5, grupos = q.length < 2 ? [] : buscarTodo(q), total = sum(grupos.map(g => g[1].length));
+    res.innerHTML = grupos.map(([g, l], k) => `<div role="group" aria-labelledby="bg-${k}"><h4 id="bg-${k}">${g} · ${l.length > TOPE ? `${TOPE} de ${l.length}` : l.length}</h4>${l.slice(0, TOPE).map(x => { const n = filas.push(x) - 1; return `<button type="button" class="busca-fila" role="option" tabindex="-1" id="bf-${n}" data-n="${n}"><div><b>${esc(x.t)}</b><small>${esc(x.s)}</small></div>${x.tag ? `<em class="tag-est ${x.cls}">${esc(x.tag)}</em>` : ''}</button>`; }).join('')}</div>`).join('');
+    i.setAttribute('aria-expanded', !!filas.length);
+    aviso.textContent = q.length < 2 ? 'Busca pacientes, citas, operativos y tutorías. También por fecha: "22 de diciembre".'
+      : !total ? `Nada con "${q}". Prueba con menos letras.` : plural(total, 'resultado', 'resultados') + (total > filas.length ? '. Escribe otra palabra para afinar.' : '.');
+    res.parentElement.scrollTop = 0; if (filas.length) marcar(0);
+  };
+  i.addEventListener('input', ver); ver(); i.focus();
+  w.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); cerrar(); }
+    else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === i ? $('.busca-cab .lnk', w) : i).focus(); }
+    else if (e.key === 'Enter' && e.target === i) { e.preventDefault(); elegir(sel); }
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && filas.length) { e.preventDefault(); marcar((sel + (e.key === 'ArrowDown' ? 1 : -1) + filas.length) % filas.length); }
+  });
+  w.addEventListener('click', e => { const b = e.target.closest('.busca-fila'); if (b) elegir(+b.dataset.n); else if (e.target === w || e.target.closest('.lnk')) cerrar(); });
+}
+document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && S) { e.preventDefault(); abrirBuscador(); } });
+
 /* ---------- navegación ---------- */
 const route = () => (location.hash.slice(2) || 'agenda').split('/');
-window.addEventListener('hashchange', () => { if (render()) toast('Dejaste texto sin guardar. Sigue ahí si vuelves a esa pestaña'); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { if (render()) toast('Dejaste texto sin guardar. Sigue ahí si vuelves a esa pestaña'); window.scrollTo(0, 0); mostrarHallado(); });
 let agendaDia = todayISO(), agendaVista = 'dia';
 
 /* Lo escrito sin guardar en la ficha se repone cada vez que se vuelve a dibujar, también si cambió de pestaña y vuelve.
@@ -472,10 +533,11 @@ function dibujar() {
   $('#app').innerHTML = `
   <aside class="lado">
     <div class="marca">${monograma(c.nombre)}<div><b>${esc(c.nombre || 'Tu nombre')}</b><small>${esc(c.titulo || 'Kinesiólogo')}</small></div></div>
+    <button class="lado-busca" data-act="buscar">${LUPA}<span>Buscar</span><kbd>${/Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
     <nav>${nav.map(([k, t, d]) => `<a href="#/${k}" class="${activo === k ? 'on' : ''}"><svg viewBox="0 0 24 24"><path d="${d}"/></svg><span>${t}</span></a>`).join('')}</nav>
     <div class="pie-lado"><span id="saved" data-s="local">Guardado en este equipo</span><span id="nube" data-s="${NUBE_ESTADO}">${esc(textoNube())}</span><button class="lnk" data-act="bloquear">Bloquear</button></div>
   </aside>
-  <main class="contenido"><div class="barra-movil"><span>${esc(textoNube())}</span><button class="lnk" data-act="bloquear">Bloquear</button></div><div id="banners">${banners()}</div>${cuerpo}</main>`;
+  <main class="contenido"><div class="barra-movil"><span>${esc(textoNube())}</span><div class="movil-acc"><button class="lnk" data-act="bloquear">Bloquear</button><button class="movil-busca" data-act="buscar" aria-label="Buscar">${LUPA}</button></div></div><div id="banners">${banners()}</div>${cuerpo}</main>`;
   // en el teléfono la semana se desliza hacia el lado: parte en el día elegido y no salta al volver a dibujar
   const gs = $('.gs'); if (gs) gs.scrollLeft = scroll0?.clave === gs.dataset.clave ? scroll0.x : gs.querySelector(`[data-dia="${agendaDia}"]`).offsetLeft - 44;
 }
@@ -503,36 +565,36 @@ function vistaAgenda() {
   const dias = agendaVista === 'dia' ? [agendaDia] : [...Array(7)].map((_, i) => addDays(lunes, i));
   const citasDia = d => S.citas.filter(c => c.fecha === d).sort((a, b) => a.hora.localeCompare(b.hora));
   const opsDia = d => (S.operativos || []).filter(o => o.fecha === d && !o.anulado && o.estado !== 'cancelado');
-  const tarjOpAgenda = o => `<a class="cita op op-agenda" href="#/operativos" data-act="op-ir" data-k="${periodoDe(o.fecha).clave}"><div class="hora"><b>${esc(o.hora || '—')}</b><small>Operativo</small></div><div class="info"><span class="nombre">${esc(o.empresa)}</span><small>${esc(o.caja || 'Sin caja')} · ${esc(o.modalidad)}${o.lugar ? ' · ' + esc(o.lugar) : ''}</small><em class="tag-est opc-${o.estado}">${OP_ESTADOS[o.estado]}</em></div></a>`;
+  const tarjOpAgenda = o => `<a class="cita op op-agenda opc-${o.estado}" href="#/operativos" data-act="op-ir" data-k="${periodoDe(o.fecha).clave}"><div class="hora"><b>${esc(o.hora || '—')}</b><small>Operativo</small></div><div class="info"><span class="nombre">${esc(o.empresa)}</span><small>${esc(o.caja || 'Sin caja')} · ${esc(o.modalidad)}${o.lugar ? ' · ' + esc(o.lugar) : ''}</small><em class="tag-est opc-${o.estado}">${OP_ESTADOS[o.estado]}</em></div></a>`;
   const tutsDia = d => S.tutorias.filter(t => t.fecha === d && !t.anulado && t.estado !== 'cancelada').sort((a, b) => a.hora.localeCompare(b.hora));
-  const tarjTutAgenda = t => `<a class="cita op op-agenda tut-agenda" href="#/tutorias" data-act="tut-ir" data-k="${mesDe(t.fecha)}"><div class="hora"><b>${esc(t.hora || '—')}</b><small>Tutoría</small></div><div class="info"><span class="nombre">${esc(t.ramo)}</span><small>${fHoras(+t.horas || 0)}${t.lugar ? ' · ' + esc(t.lugar) : ''}</small><em class="tag-est opc-${TUT_COLOR[t.estado]}">${TUT_ESTADOS[t.estado]}</em></div></a>`;
-  const delDia = citasDia(hoy);
+  const tarjTutAgenda = t => `<a class="cita op op-agenda tut-agenda opc-${TUT_COLOR[t.estado]}" href="#/tutorias" data-act="tut-ir" data-k="${mesDe(t.fecha)}"><div class="hora"><b>${esc(t.hora || '—')}</b><small>Tutoría</small></div><div class="info"><span class="nombre">${esc(t.ramo)}</span><small>${fHoras(+t.horas || 0)}${t.lugar ? ' · ' + esc(t.lugar) : ''}</small><em class="tag-est opc-${TUT_COLOR[t.estado]}">${TUT_ESTADOS[t.estado]}</em></div></a>`;
+  const delDia = citasDia(hoy), atendidas = delDia.filter(c => c.estado === 'asistio').length, activos = S.pacientes.filter(p => p.estado === 'activo').length;
   const titulo = agendaVista === 'dia' ? fFechaLarga(agendaDia) : `Semana del ${fFecha(lunes)}`;
   const cuerpo = agendaVista === 'dia'
     ? ([...opsDia(agendaDia).map(o => [o.hora || '', tarjOpAgenda(o)]), ...tutsDia(agendaDia).map(t => [t.hora || '', tarjTutAgenda(t)]), ...citasDia(agendaDia).map(c => [c.hora, tarjetaCita(c)])].sort((a, b) => a[0].localeCompare(b[0])).map(x => x[1]).join('') || `<div class="vacio"><b>Día libre.</b><span>Agrega una cita con el botón de arriba.</span></div>`)
     : vistaSemana(dias, hoy);
   return `
-  <header class="cab"><div><p class="eyebrow">Agenda</p><h1>${esc(titulo)}</h1></div>
-    <button class="btn" data-act="nueva-cita">+ Nueva cita</button></header>
+  <header class="cab cab-agenda"><div><p class="eyebrow">Agenda</p><h1>${esc(titulo)}</h1></div>
+    <button class="btn" data-act="nueva-cita" aria-label="Nueva cita">+<span> Nueva cita</span></button></header>
+  <div class="barra-agenda barra-dia">
+    <div class="seg"><button class="${agendaVista === 'dia' ? 'on' : ''}" data-act="vista" data-v="dia">Día</button><button class="${agendaVista === 'semana' ? 'on' : ''}" data-act="vista" data-v="semana">Semana</button></div>
+    <div class="nav-fecha"><button class="btn sec mini" data-act="mover" data-n="-1" aria-label="Anterior">‹</button><button class="btn sec mini" data-act="hoy">Hoy</button><button class="btn sec mini" data-act="mover" data-n="1" aria-label="Siguiente">›</button><label class="ir-fecha"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg><input type="date" aria-label="Ir a una fecha" value="${agendaDia}" data-act="fecha-agenda"></label></div>
+  </div>
+  <section class="hoy-resumen res-agenda">
+    <div class="kpi"><b>${delDia.length}</b><span>${delDia.length === 1 ? 'cita hoy' : 'citas hoy'}</span></div>
+    <div class="kpi"><b>${atendidas}</b><span>${atendidas === 1 ? 'atendida' : 'atendidas'}</span></div>
+    <div class="kpi"><b>${activos}</b><span>${activos === 1 ? 'paciente activo' : 'pacientes activos'}</span></div>
+  </section>
   ${tarjetaRecordatorios()}
   ${tarjetaSinVolver()}
-  <section class="hoy-resumen">
-    <div class="kpi"><b>${delDia.length}</b><span>citas hoy</span></div>
-    <div class="kpi"><b>${delDia.filter(c => c.estado === 'asistio').length}</b><span>atendidas</span></div>
-    <div class="kpi"><b>${S.pacientes.filter(p => p.estado === 'activo').length}</b><span>pacientes activos</span></div>
-  </section>
-  <div class="barra-agenda">
-    <div class="seg"><button class="${agendaVista === 'dia' ? 'on' : ''}" data-act="vista" data-v="dia">Día</button><button class="${agendaVista === 'semana' ? 'on' : ''}" data-act="vista" data-v="semana">Semana</button></div>
-    <div class="nav-fecha"><button class="btn sec mini" data-act="mover" data-n="-1">‹</button><button class="btn sec mini" data-act="hoy">Hoy</button><button class="btn sec mini" data-act="mover" data-n="1">›</button><input type="date" value="${agendaDia}" data-act="fecha-agenda"></div>
-  </div>
-  ${leyendaEstados()}
-  <section class="lista-citas">${cuerpo}</section>`;
+  <section class="lista-citas">${cuerpo}</section>
+  ${leyendaEstados()}`;
 }
 function tarjetaCita(c) {
   const p = pac(c.pacienteId); if (!p) return '';
   const ses = S.sesiones.find(s => s.citaId === c.id);
   const topa = ['confirmada', 'pendiente'].includes(c.estado) ? choques(c.fecha, c.hora, c.duracion, [c.id]) : [];
-  return `<article class="cita est-${c.estado}">
+  return `<article class="cita est-${c.estado}" id="it-${c.id}">
     <div class="hora"><b>${esc(c.hora)}</b><small>${c.duracion || 60} min${c.serie ? ' · serie' : ''}</small></div>
     <div class="info"><a href="#/p/${p.id}" class="nombre">${esc(p.datos.nombre)}</a>
       <small>${esc(c.lugar || p.datos.direccion || 'Sin dirección')}${c.nota ? ' · ' + esc(c.nota) : ''}</small>
@@ -547,6 +609,11 @@ function tarjetaCita(c) {
         ${linkCobro(c, p) ? `<a class="btn mini" target="_blank" rel="noopener" data-cobrar="${c.id}" href="${linkCobro(c, p)}">${c.cobrado ? '✓ Cobro enviado' : 'Cobrar por WhatsApp'}</a>` : ''}
       </div></div></article>`;
 }
+/* Avisos de la agenda: una línea que se abre al tocarla. En el Mac parten abiertos mientras quede algo pendiente;
+   en el teléfono, cerrados, para que la primera cita quede arriba. Se recuerda lo que Amin abre o cierra hasta salir. */
+const AVISO = {};
+const avisoLinea = (k, titulo, detalle, quedan, falta, cuerpo, cls = '') => `<details class="rec-man ${cls} ${quedan ? '' : 'completo'}" data-aviso="${k}" ${AVISO[k] ?? (quedan && innerWidth > 760) ? 'open' : ''}><summary><b>${titulo}</b><small>${detalle}</small>${quedan ? `<em>${quedan} ${falta}</em>` : ''}</summary>${cuerpo}</details>`;
+document.addEventListener('click', e => { const s = e.target.closest('details[data-aviso]>summary'); if (s) AVISO[s.parentElement.dataset.aviso] = !s.parentElement.open; });
 /* Recordatorios de mañana: lista de las citas de mañana con su botón de WhatsApp. Al tocarlo queda marcada ✓. */
 function tarjetaRecordatorios() {
   const man = addDays(todayISO(), 1);
@@ -562,7 +629,7 @@ function tarjetaRecordatorios() {
       : c.recordado ? `<button class="btn mini" data-act="confirmo" data-id="${c.id}">Confirmó</button>` : '';
     return `<div class="rec-fila ${c.recordado ? 'listo' : ''}"><b>${esc(c.hora)}</b><span>${esc(p.datos.nombre)}</span><div class="rec-acc">${conf}${boton}</div></div>`;
   }).join('');
-  return `<section class="rec-man ${listas === citas.length ? 'completo' : ''}"><header><b>Recordatorios de mañana</b><small>${listas} de ${citas.length} enviados</small></header>${filas}</section>`;
+  return avisoLinea('rec', 'Recordatorios de mañana', `${listas} de ${citas.length} enviados`, citas.length - listas, 'por enviar', filas);
 }
 /* Pacientes que no vuelven: activos (no de ejemplo) sin cita hace más de N días y sin cita futura. Botón wa.me que Amin revisa y envía. */
 let verTodosSinVolver = false;
@@ -597,7 +664,7 @@ function tarjetaSinVolver() {
     return `<div class="rec-fila sv-fila ${ok ? 'listo' : ''}"><a href="#/p/${p.id}">${esc(p.datos.nombre || 'Sin nombre')}</a><small>hace ${x.dias} días</small><div class="rec-acc">${boton}</div></div>`;
   }).join('');
   const mas = todos.length > 5 ? `<button class="btn mini sec sv-mas" data-act="sin-volver-todos">${verTodosSinVolver ? 'Ver menos' : `Ver todos (${todos.length})`}</button>` : '';
-  return `<section class="rec-man sv ${listos === todos.length ? 'completo' : ''}"><header><b>Pacientes que no vuelven</b><small>más de ${diasSinVolver()} días · ${listos} de ${todos.length} escritos</small></header>${filas}${mas}</section>`;
+  return avisoLinea('sv', 'Pacientes que no vuelven', `${listos} de ${todos.length} escritos`, todos.length - listos, 'por escribir', `<p class="sub">Más de ${diasSinVolver()} días sin cita.</p>${filas}${mas}`, 'sv');
 }
 document.addEventListener('click', e => {
   const l = e.target.closest('a[data-sinvolver]'); if (!l) return;
@@ -805,10 +872,10 @@ function vistaSemana(dias, hoy) {
     cerrar();
     h += bl.map(b => {
       const pos = `style="top:${y(b.ini) + 1}px;height:${Math.max(20, y(b.fin) - y(b.ini) - 2)}px;left:calc(${b.via / b.n * 100}% + 2px);width:calc(${100 / b.n}% - 4px)"`;
-      const tit = `${deMin(b.ini)}${b.sinDur ? ' (sin duración anotada)' : '–' + deMin(b.fin)} · ${b.nombre}`;
+      const tit = `${deMin(b.ini)}${b.sinDur ? ' (sin duración anotada)' : '–' + deMin(b.fin)} · ${b.nombre}${b.c ? ` · ${ESTADOS[b.c.estado]}` : ''}`;
       const [cls, act, txt] = b.tipo === 'cita' ? [`est-${b.c.estado}`, `data-act="editar-cita" data-id="${b.id}"`, nombreCorto(pac(b.c.pacienteId))]
         : b.tipo === 'op' ? ['chip-op' + (b.sinDur ? ' sin-dur' : ''), `data-act="op-ir" data-k="${periodoDe(d).clave}"`, b.o.empresa] : ['chip-tut', `data-act="tut-ir" data-k="${mesDe(d)}"`, b.t.ramo];
-      return `<button class="chip-cita bloque ${cls}" ${pos} ${act} title="${esc(tit)}" aria-label="${esc(tit)}"><b>${deMin(b.ini)}</b> ${esc(txt)}</button>`;
+      return `<button class="chip-cita bloque ${cls}${b.n > 2 ? ' angosto' : ''}" ${pos} ${act} title="${esc(tit)}" aria-label="${esc(tit)}"><b>${deMin(b.ini)}</b> ${esc(txt)}</button>`;
     }).join('');
     if (d === hoy && ahora >= ini && ahora <= fin) h += `<div class="ahora" style="top:${y(ahora)}px"></div>`;
     return `<div class="gs-col ${d === hoy ? 'hoy' : ''}" style="height:${alto}px">${h}</div>`;
@@ -1210,7 +1277,7 @@ function tarjetaOp(o) {
   const detalle = o.anulado ? `Anulado: ${esc(o.anulado.motivo)}`
     : o.estado === 'cancelado' ? 'Cancelado: no suma al pago'
     : `${at ?? `${+o.agendados || 0} agendados`}${at != null ? ` de ${+o.agendados || 0} pacientes` : ''} · ${c.cobrables > (at ?? (+o.agendados || 0)) ? `se paga el mínimo de ${c.cobrables}` : `${c.cobrables} × ${clp(o.valor)}`}${c.pct ? ` · <span class="peor">KPI −${c.pct} %</span>` : ''}`;
-  return `<article class="cita op est-op-${o.anulado ? 'anulado' : o.estado} opc-${o.anulado ? 'cancelado' : o.estado}">
+  return `<article class="cita op est-op-${o.anulado ? 'anulado' : o.estado} opc-${o.anulado ? 'cancelado' : o.estado}" id="it-${o.id}">
     <div class="hora"><b>${dObj(o.fecha).getDate()}</b><small>${dObj(o.fecha).toLocaleDateString('es-CL', { month: 'short', weekday: 'short' })}${o.hora ? ' · ' + esc(o.hora) : ''}</small></div>
     <div class="info"><span class="nombre">${esc(o.empresa || 'Empresa sin nombre')}</span>
       <small>${esc(o.caja || 'Sin caja')} · ${esc(o.modalidad)}${o.lugar ? ' · ' + esc(o.lugar) : ''}</small>
@@ -1346,7 +1413,7 @@ function gruposTut(tuts) {
   }).join('');
 }
 function tarjetaTut(t) {
-  return `<article class="cita op est-op-${t.anulado ? 'anulado' : TUT_COLOR[t.estado]} opc-${t.anulado ? 'cancelado' : TUT_COLOR[t.estado]}">
+  return `<article class="cita op est-op-${t.anulado ? 'anulado' : TUT_COLOR[t.estado]} opc-${t.anulado ? 'cancelado' : TUT_COLOR[t.estado]}" id="it-${t.id}">
     <div class="hora"><b>${dObj(t.fecha).getDate()}</b><small>${dObj(t.fecha).toLocaleDateString('es-CL', { month: 'short', weekday: 'short' })}${t.hora ? ' · ' + esc(t.hora) : ''}</small></div>
     <div class="info"><span class="nombre">${esc(t.ramo)}</span>
       <small>${fHoras(+t.horas || 0)} × ${clp(t.valor)}${t.lugar ? ' · ' + esc(t.lugar) : ''}${t.nota ? ' · ' + esc(t.nota) : ''}</small>
@@ -1401,7 +1468,7 @@ function dialogoCobro(c) {
 }
 
 /* ---------- INGRESOS (los tres trabajos juntos, por mes en que llega la plata) ---------- */
-const TRABAJOS = { op: ['Operativos', '#5E35B1'], tut: ['Tutorías', '#C2185B'], pac: ['Pacientes', '#00838F'] };
+const TRABAJOS = { op: ['Operativos', 'var(--op)'], tut: ['Tutorías', 'var(--tut)'], pac: ['Pacientes', 'var(--p)'] };
 const citasConValor = () => S.citas.filter(c => +c.valor > 0 && (c.fechaPago || !['cancelada', 'no_asistio'].includes(c.estado)) && pac(c.pacienteId) && !pac(c.pacienteId).demo);
 // todos los pagos, cada uno con su mes, su líquido y en qué está: recibido · cobrar · estimado
 // lo que no ha llegado y ya debía llegar pasa al mes actual como atrasado: un mes pasado solo muestra plata recibida
@@ -1464,6 +1531,7 @@ function vistaIngresos() {
 function vistaAjustes() {
   const c = S.config, fs = 'showDirectoryPicker' in window;
   return `<header class="cab"><div><p class="eyebrow">Ajustes</p><h1>Tu consulta</h1></div></header><div class="pila">
+  <div class="card"><div class="card-cab"><h3>Apariencia</h3><div class="seg tema">${[['auto', 'Automática'], ['claro', 'Clara'], ['oscuro', 'Oscura']].map(([k, t]) => `<button type="button" class="${temaElegido() === k ? 'on' : ''}" aria-pressed="${temaElegido() === k}" data-act="tema" data-v="${k}">${t}</button>`).join('')}</div></div><p class="sub">Automática sigue a tu equipo. Se guarda solo en este: el Mac y el iPhone pueden ir distintos. Los informes salen siempre en hoja blanca.</p></div>
   <form class="card" data-cfg><h3>Identidad profesional</h3><p class="sub">Aparece en el menú y en el encabezado y la firma de cada informe.</p><div class="grid-campos">
     ${campo(['nombre', 'Nombre completo'], c.nombre)}${campo(['titulo', 'Título'], c.titulo)}${campo(['rut', 'Tu RUT (sale en la hoja de consentimiento)'], c.rut)}${campo(['registro', 'N° de registro en Superintendencia de Salud'], c.registro)}
     ${campo(['telefono', 'Teléfono', 'tel'], c.telefono)}${campo(['email', 'Correo', 'email'], c.email)}${campo(['ciudad', 'Ciudad o comunas de atención'], c.ciudad)}</div>
@@ -1550,6 +1618,8 @@ document.addEventListener('click', async e => {
   const a = b.dataset.act, id = b.dataset.id;
   const acciones = {
     'bloquear': bloquear,
+    'buscar': abrirBuscador,
+    'tema': () => elegirTema(b.dataset.v),
     'nueva-cita': () => dialogoCita(),
     'editar-cita': () => { const c = S.citas.find(x => x.id === id); if (c) dialogoCita(null, c); },
     'hueco': () => dialogoCita(null, null, { fecha: b.dataset.d, hora: b.dataset.h }),
@@ -1871,7 +1941,10 @@ function dialogoClaveNube() {
 async function desconectarNube() { NUBE = null; NUBE_TOKEN = null; await idb.set('nube', null); await idb.set('nube-base', {}); estadoNube('off'); render(); toast('Este equipo dejó de sincronizar. No se borró nada.'); }
 
 /* ---------- entrada: crear clave o desbloquear ---------- */
-async function bloquear() { if (saveTimer) { clearTimeout(saveTimer); await guardarYa(); } clearTimeout(nubeTimer); KEY = null; BORRADOR = {}; hashDibujado = ''; S = null; pantallaEntrada(); }
+const VENTANAS = [];
+async function bloquear() { if (saveTimer) { clearTimeout(saveTimer); await guardarYa(); } clearTimeout(nubeTimer); KEY = null; BORRADOR = {}; hashDibujado = ''; S = null; $('.busca-bg')?.remove();
+  // las ventanas abiertas (con datos del paciente) se sacan de la pantalla y vuelven, con lo escrito, al poner la clave
+  VENTANAS.push(...document.querySelectorAll('.modal-bg')); VENTANAS.forEach(w => w.remove()); pantallaEntrada(); }
 let inactivo; const reiniciarInactivo = () => { clearTimeout(inactivo); if (KEY) inactivo = setTimeout(bloquear, 20 * 60 * 1000); };
 ['click', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, reiniciarInactivo, { passive: true }));
 
@@ -1898,7 +1971,7 @@ async function pantallaEntrada() {
       try { const r = await abrirSobre(vault, d.clave); KEY = r.key; SALT = r.salt; S = r.data; } catch { err.textContent = 'Clave incorrecta.'; return; }
     }
     if (!location.hash) location.hash = '#/agenda';
-    reiniciarInactivo(); render(); programarNube(300);
+    reiniciarInactivo(); render(); document.body.append(...VENTANAS.splice(0)); programarNube(300);
   };
 }
 function entradaDesdeNube() {

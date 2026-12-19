@@ -12,6 +12,23 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Consulta Kine">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<script>
+// Apariencia: lo elegido en Ajustes o, si va en automático, lo que diga el equipo. Aquí arriba para que no parpadee.
+(function () {
+  var equipo = matchMedia('(prefers-color-scheme: dark)');
+  window.ponerTema = function (v) {
+    if (!v) { try { v = localStorage.getItem('tema'); } catch (e) {} }
+    var oscuro = v === 'oscuro' || (v !== 'claro' && equipo.matches);
+    document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
+    document.querySelector('meta[name="theme-color"]').content = oscuro ? '#0D1719' : '#00838F';
+  };
+  ponerTema();
+  equipo.addEventListener('change', function () { ponerTema(); });
+  // al imprimir cualquier pantalla, siempre en claro
+  addEventListener('beforeprint', function () { document.documentElement.dataset.tema = 'claro'; });
+  addEventListener('afterprint', function () { ponerTema(); });
+})();
+</script>
 <link rel="stylesheet" href="estilos.css">
 </head>
 <body class="modo-entrada">
