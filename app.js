@@ -590,7 +590,23 @@ function tabResumen(p) {
 }
 const tabFicha = p => `<div class="pila">${['datos', 'derivacion', 'antecedentes', 'farmacos', 'banderas'].map(k => formSeccion(p, k)).join('')}
   <div class="card"><h3>Estado del tratamiento</h3><p class="sub">${p.estado === 'alta' ? `Dado de alta el ${fFecha(p.alta.fecha)}.` : 'En tratamiento.'}</p>${formSeccion(p, 'alta').replace('<form class="card"', '<form class="sin-borde"')}
-  <div class="acciones">${p.estado === 'activo' ? `<button class="btn sec" data-act="dar-alta" data-id="${p.id}">Marcar como alta</button>` : `<button class="btn sec" data-act="reabrir" data-id="${p.id}">Reabrir tratamiento</button>`}</div></div></div>`;
+  <div class="acciones">${p.estado === 'activo' ? `<button class="btn sec" data-act="dar-alta" data-id="${p.id}">Marcar como alta</button>` : `<button class="btn sec" data-act="reabrir" data-id="${p.id}">Reabrir tratamiento</button>`}</div></div>
+  <div class="card"><h3>¿Era un paciente de prueba?</h3><p class="sub">Solo para fichas inventadas. Si es un paciente real, usa "Marcar como alta": su ficha se conserva.</p>
+  <div class="acciones izq"><button class="btn sec" data-act="borrar-prueba" data-id="${p.id}">Borrar paciente de prueba</button></div></div></div>`;
+/* Borrar un paciente de prueba: se va con sus citas, sesiones y escalas. Hay que escribir su nombre para confirmar.
+   Al sincronizar, el otro equipo también lo quita (salvo lo que se haya cambiado allá sin sincronizar, que se conserva). */
+const sinTildes = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
+function dialogoBorrarPrueba(id) {
+  const p = pac(id), nombre = (p.datos.nombre || '').trim() || 'BORRAR', n = k => S[k].filter(x => x.pacienteId === id).length;
+  const cuenta = (k, uno, varios) => `${n(k)} ${n(k) === 1 ? uno : varios}`;
+  modal(`<h3>Borrar paciente de prueba</h3><p class="sub">Se borra la ficha de <b>${esc(nombre)}</b> con ${cuenta('citas', 'cita', 'citas')} (y sus cobros), ${cuenta('sesiones', 'sesión', 'sesiones')} y ${cuenta('escalas', 'escala', 'escalas')}, en todos tus equipos. <b>No se puede deshacer.</b></p>${campo(['confirma', `Para confirmar, escribe: ${nombre}`])}`, d => {
+    if (sinTildes(d.confirma) !== sinTildes(nombre)) { toast('El nombre no coincide: no se borró nada'); return false; }
+    S.pacientes = S.pacientes.filter(x => x.id !== id);
+    for (const k of ['sesiones', 'escalas', 'citas']) S[k] = S[k].filter(x => x.pacienteId !== id);
+    save(); location.hash = '#/pacientes'; render(); toast('Paciente de prueba borrado');
+  });
+  const ok = [...document.querySelectorAll('.modal-bg .acciones .btn:not([data-x])')].pop(); if (ok) ok.textContent = 'Borrar';
+}
 function tabEvaluacion(p) {
   const area = p.evaluacion.area, sug = [...(SUGERIDAS[area] || []), ...GENERALES.filter(k => k !== 'groc')];
   return `<div class="pila">${formSeccion(p, 'evaluacion')}
@@ -1256,6 +1272,7 @@ document.addEventListener('click', async e => {
     'sincronizar': () => sincronizar(),
     'clave-nube': dialogoClaveNube,
     'entrada-nube': entradaDesdeNube,
+    'borrar-prueba': () => dialogoBorrarPrueba(id),
     'demo': () => { if (S.pacientes.some(p => p.demo)) { toast('Los ejemplos ya están cargados'); return; } cargarDemo(); save(); location.hash = '#/pacientes'; render(); toast('Ejemplos cargados'); },
     'quitar-demo': () => { const ids = S.pacientes.filter(p => p.demo).map(p => p.id); S.pacientes = S.pacientes.filter(p => !p.demo); for (const k of ['sesiones', 'escalas', 'citas']) S[k] = S[k].filter(x => !ids.includes(x.pacienteId)); save(); render(); toast('Ejemplos quitados'); },
   };
@@ -1356,7 +1373,7 @@ function fusionar(local, remoto, base) {
     }
     const solo = L || R, h = huella(JSON.stringify(solo));
     if (nuncaQuitar) return solo;   // operativos, gastos y tutorías nunca se quitan, solo se anulan: si falta en un lado es por una versión vieja de la app
-    if (base[k] && base[k] === h) return null;  // el otro equipo lo quitó (solo pasa con los pacientes de ejemplo) y aquí no cambió
+    if (base[k] && base[k] === h) return null;  // el otro equipo lo quitó (solo pasa con pacientes de ejemplo o de prueba) y aquí no cambió
     return solo;                                  // registro nuevo, o cambiado aquí: se conserva
   };
   out.config = unir('config', local.config, remoto.config, 'Ajustes') || local.config;
