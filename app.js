@@ -314,6 +314,7 @@ function render() {
   const [r, id, tab] = route();
   if (r === 'informe') { document.body.className = 'modo-informe'; $('#app').innerHTML = vistaInforme(id, tab); return; }
   document.body.className = '';
+  const gs0 = $('.gs'), scroll0 = gs0 && { clave: gs0.dataset.clave, x: gs0.scrollLeft };
   const c = S.config;
   const nav = [['agenda', 'Agenda', 'M7 3v2M17 3v2M4 8h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z'], ['pacientes', 'Pacientes', 'M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM21 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8'], ['operativos', 'Operativos', 'M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M4 7h16a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a1 1 0 0 1 1-1ZM3 12h18M12 11v3'], ['tutorias', 'Tutorías', 'M2 9l10-5 10 5-10 5L2 9ZM6 11.5V16c2 2 10 2 12 0v-4.5M22 9v6'], ['ingresos', 'Ingresos', 'M4 20V10M10 20V4M16 20v-8M22 20H2'], ['ajustes', 'Ajustes', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z']];
   const activo = r === 'p' ? 'pacientes' : r;
@@ -332,6 +333,8 @@ function render() {
     <div class="pie-lado"><span id="saved" data-s="local">Guardado en este equipo</span><span id="nube" data-s="${NUBE_ESTADO}">${esc(textoNube())}</span><button class="lnk" data-act="bloquear">Bloquear</button></div>
   </aside>
   <main class="contenido"><div class="barra-movil"><span>${esc(textoNube())}</span><button class="lnk" data-act="bloquear">Bloquear</button></div><div id="banners">${banners()}</div>${cuerpo}</main>`;
+  // en el teléfono la semana se desliza hacia el lado: parte en el día elegido y no salta al volver a dibujar
+  const gs = $('.gs'); if (gs) gs.scrollLeft = scroll0?.clave === gs.dataset.clave ? scroll0.x : gs.querySelector(`[data-dia="${agendaDia}"]`).offsetLeft - 44;
 }
 function monograma(nombre) { return `<svg class="mono" viewBox="0 0 48 48"><defs><linearGradient id="mg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#26C6DA"/><stop offset="1" stop-color="#00838F"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="url(#mg)"/><path d="M10 34c6-1 9-6 14-6s8 5 14 6" fill="none" stroke="#E0F7FA" stroke-width="2.4" stroke-linecap="round" opacity=".7"/><text x="24" y="25" text-anchor="middle" font-size="15" font-weight="700" fill="#fff" font-family="inherit">${esc(iniciales(nombre) || 'K')}</text></svg>`; }
 function banners() {
@@ -364,7 +367,7 @@ function vistaAgenda() {
   const titulo = agendaVista === 'dia' ? fFechaLarga(agendaDia) : `Semana del ${fFecha(lunes)}`;
   const cuerpo = agendaVista === 'dia'
     ? ([...opsDia(agendaDia).map(o => [o.hora || '', tarjOpAgenda(o)]), ...tutsDia(agendaDia).map(t => [t.hora || '', tarjTutAgenda(t)]), ...citasDia(agendaDia).map(c => [c.hora, tarjetaCita(c)])].sort((a, b) => a[0].localeCompare(b[0])).map(x => x[1]).join('') || `<div class="vacio"><b>Día libre.</b><span>Agrega una cita con el botón de arriba.</span></div>`)
-    : `<div class="semana">${dias.map(d => `<div class="col-dia ${d === hoy ? 'hoy' : ''}"><button class="cab-dia" data-act="ir-dia" data-d="${d}"><small>${dObj(d).toLocaleDateString('es-CL', { weekday: 'short' })}</small><b>${dObj(d).getDate()}</b></button>${opsDia(d).map(o => `<button class="chip-cita chip-op" data-act="op-ir" data-k="${periodoDe(o.fecha).clave}"><b>${esc(o.hora || '')}</b> ${esc(o.empresa.split(' ')[0])}</button>`).join('')}${tutsDia(d).map(t => `<button class="chip-cita chip-tut" data-act="tut-ir" data-k="${mesDe(t.fecha)}"><b>${esc(t.hora || '')}</b> ${esc(t.ramo)}</button>`).join('')}${citasDia(d).map(c => { const p = pac(c.pacienteId); return `<button class="chip-cita est-${c.estado}" data-act="ir-dia" data-d="${d}"><b>${esc(c.hora)}</b> ${esc(p?.datos.nombre.split(' ')[0] || '?')}</button>`; }).join('')}</div>`).join('')}</div>`;
+    : vistaSemana(dias, hoy);
   return `
   <header class="cab"><div><p class="eyebrow">Agenda</p><h1>${esc(titulo)}</h1></div>
     <button class="btn" data-act="nueva-cita">+ Nueva cita</button></header>
@@ -385,14 +388,17 @@ function vistaAgenda() {
 function tarjetaCita(c) {
   const p = pac(c.pacienteId); if (!p) return '';
   const ses = S.sesiones.find(s => s.citaId === c.id);
+  const topa = ['confirmada', 'pendiente'].includes(c.estado) ? choques(c.fecha, c.hora, c.duracion, [c.id]) : [];
   return `<article class="cita est-${c.estado}">
-    <div class="hora"><b>${esc(c.hora)}</b><small>${c.duracion || 60} min</small></div>
+    <div class="hora"><b>${esc(c.hora)}</b><small>${c.duracion || 60} min${c.serie ? ' · serie' : ''}</small></div>
     <div class="info"><a href="#/p/${p.id}" class="nombre">${esc(p.datos.nombre)}</a>
       <small>${esc(c.lugar || p.datos.direccion || 'Sin dirección')}${c.nota ? ' · ' + esc(c.nota) : ''}</small>
+      ${topa.length ? `<span class="cita-topa">⚠ Choca con ${textoChoque(topa)}</span>` : ''}
       <div class="fila-acc">
         <select data-act="estado-cita" data-id="${c.id}">${Object.entries(ESTADOS).map(([k, t]) => `<option value="${k}" ${k === c.estado ? 'selected' : ''}>${t}</option>`).join('')}</select>
         ${ses ? `<a class="btn mini sec" href="#/p/${p.id}/sesiones">Ver evolución</a>` : `<button class="btn mini" data-act="evolucionar" data-id="${c.id}">Evolucionar</button>`}
         ${linkWhatsApp(c, p) ? `<a class="btn mini sec" target="_blank" rel="noopener" data-recordar="${c.id}" href="${linkWhatsApp(c, p)}">${c.recordado ? '✓ Recordada' : 'Recordar por WhatsApp'}</a>` : ''}
+        <button class="btn mini sec" data-act="editar-cita" data-id="${c.id}">Editar o mover</button>
         <a class="btn mini sec" target="_blank" rel="noopener" href="${linkCalendar(c, p)}">Google Calendar</a>
         <button class="btn mini sec" data-act="cobro" data-id="${c.id}">${+c.valor > 0 ? `${clp(c.valor)} · ${c.fechaPago ? 'pagada' : 'por cobrar'}` : 'Cobro'}</button>
         ${linkCobro(c, p) ? `<a class="btn mini" target="_blank" rel="noopener" data-cobrar="${c.id}" href="${linkCobro(c, p)}">${c.cobrado ? '✓ Cobro enviado' : 'Cobrar por WhatsApp'}</a>` : ''}
@@ -506,20 +512,170 @@ function linkCalendar(c, p) {
   const q = new URLSearchParams({ action: 'TEMPLATE', text: `Kine · ${iniciales(p.datos.nombre)}`, dates: `${ini}/${f}`, ctz: 'America/Santiago', location: c.lugar || p.datos.direccion || '', details: 'Sesión de kinesiología a domicilio' });
   return 'https://calendar.google.com/calendar/render?' + q;
 }
-function dialogoCita(pacienteId) {
+/* Horario de atención (L–V): define la grilla de la semana y la hora que se propone. No impide agendar fuera de él. */
+const HORARIO = ['10:30', '18:00'];
+const aMin = h => { const [a, b] = String(h || '').split(':').map(Number); return a * 60 + (b || 0); };
+const deMin = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+const fDiaCorto = iso => dObj(iso).toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+const nombreCorto = p => { const [a = '?', b = ''] = (p?.datos.nombre || '').trim().split(/\s+/); return b ? `${a} ${b[0]}.` : a || '?'; };
+/* Todo lo que ocupa hora ese día. Canceladas y no asistidas dejan la hora libre.
+   Un operativo sin horas anotadas queda con sinDur: se dibuja de 1 hora, pero no se sabe cuánto dura. */
+function bloquesDia(d) {
+  const b = [];
+  for (const c of S.citas) if (c.fecha === d && c.estado !== 'cancelada' && c.hora) b.push({ tipo: 'cita', id: c.id, ini: aMin(c.hora), dur: +c.duracion || 60, libera: c.estado === 'no_asistio', nombre: pac(c.pacienteId)?.datos.nombre || 'Paciente', c });
+  for (const o of S.operativos) if (o.fecha === d && !o.anulado && o.estado !== 'cancelado' && o.hora) b.push({ tipo: 'op', id: o.id, ini: aMin(o.hora), dur: Math.round(+o.horas * 60) || 60, sinDur: !(+o.horas > 0), nombre: 'operativo ' + (o.empresa || ''), o });
+  for (const t of S.tutorias) if (t.fecha === d && !t.anulado && t.estado !== 'cancelada' && t.hora) b.push({ tipo: 'tut', id: t.id, ini: aMin(t.hora), dur: Math.round(+t.horas * 60) || 60, nombre: 'tutoría ' + (t.ramo || ''), t });
+  return b.map(x => ({ ...x, fin: Math.min(1440, x.ini + x.dur) })).sort((x, y) => x.ini - y.ini || y.dur - x.dur);
+}
+function choques(fecha, hora, dur, omitir = []) {
+  if (!fecha || !hora) return [];
+  const ini = aMin(hora), fin = ini + (+dur || 60);
+  return bloquesDia(fecha).filter(b => !b.libera && !omitir.includes(b.id) && b.ini < fin && b.fin > ini);
+}
+/* Operativo de ese día que parte antes y no tiene horas anotadas: no se sabe si alcanza, así que se avisa. */
+const opSinDuracion = (fecha, hora) => bloquesDia(fecha).find(b => b.sinDur && b.ini < aMin(hora) && b.fin <= aMin(hora));
+const textoChoque = l => l.map(b => `${esc(b.nombre)} (${deMin(b.ini)}${b.sinDur ? '' : '–' + deMin(b.fin)})`).join(' y ');
+function primerHueco(fecha) {
+  const desde = fecha === todayISO() ? new Date().getHours() * 60 + new Date().getMinutes() : 0;
+  for (let m = aMin(HORARIO[0]); m + 60 <= aMin(HORARIO[1]); m += 30) if (m >= desde && !choques(fecha, deMin(m), 60).length) return deMin(m);
+  // hoy ya no queda hueco en el horario: propone la próxima media hora, no una que ya pasó
+  return desde >= aMin(HORARIO[0]) ? deMin(Math.min(1410, Math.ceil(desde / 30) * 30)) : HORARIO[0];
+}
+const DIAS_SEM = [[1, 'Lu'], [2, 'Ma'], [3, 'Mi'], [4, 'Ju'], [5, 'Vi'], [6, 'Sá'], [0, 'Do']];
+/* Nueva cita (una o repetida) y editar cita. Con choque avisa, y hay que apretar dos veces para agendar igual. */
+function dialogoCita(pacienteId, cita, hueco = {}) {
   const act = S.pacientes.filter(p => p.estado === 'activo');
-  if (!act.length) { toast('Primero crea un paciente'); location.hash = '#/pacientes'; return; }
-  modal(`<h3>Nueva cita</h3><div class="grid-campos">
-    <label class="campo ancho"><span>Paciente</span><select name="pacienteId">${act.map(p => `<option value="${p.id}" ${p.id === pacienteId ? 'selected' : ''}>${esc(p.datos.nombre)}</option>`).join('')}</select></label>
-    <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${agendaDia}" required></label>
-    <label class="campo"><span>Hora</span><input type="time" name="hora" value="10:00" required></label>
-    <label class="campo"><span>Duración (min)</span><input type="number" name="duracion" value="60" min="15" step="15"></label>
-    <label class="campo"><span>Estado</span><select name="estado">${Object.entries(ESTADOS).slice(0, 2).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
-    <label class="campo ancho"><span>Lugar (vacío = dirección del paciente)</span><input name="lugar"></label>
-    <label class="campo"><span>Nota</span><input name="nota"></label>
-    <label class="campo"><span>Valor ($) · súbelo si la zona queda lejos</span><input type="number" name="valor" min="0" step="1" value="${esc(valorSesion())}"></label></div>`, d => {
-    S.citas.push({ id: uid(), creado: nowISO(), ...d, historial: [] }); agendaDia = d.fecha; save(); render(); toast('Cita agendada');
+  if (!cita && !act.length) { toast('Primero crea un paciente'); location.hash = '#/pacientes'; return; }
+  const f0 = hueco.fecha || agendaDia;
+  const v = cita || { fecha: f0, hora: hueco.hora || primerHueco(f0), duracion: '60', estado: 'confirmada', lugar: '', nota: '' };
+  const siguientes = () => cita?.serie ? S.citas.filter(c => c.serie === cita.serie && c.id !== cita.id && c.fecha > v0.fecha && ['confirmada', 'pendiente'].includes(c.estado)) : [];
+  const v0 = { ...v }, nSig = siguientes().length;
+  const estados = Object.entries(ESTADOS).slice(0, cita ? 5 : 2);
+  modal(`<h3>${cita ? 'Editar cita' : 'Nueva cita'}</h3>${cita ? `<p class="sub"><b>${esc(pac(cita.pacienteId)?.datos.nombre || '')}</b> · lo que decía antes queda en el historial.</p>` : ''}<div class="grid-campos">
+    ${cita ? '' : `<label class="campo ancho"><span>Paciente</span><select name="pacienteId">${act.map(p => `<option value="${p.id}" ${p.id === pacienteId ? 'selected' : ''}>${esc(p.datos.nombre)}</option>`).join('')}</select></label>`}
+    <label class="campo"><span>Fecha</span><input type="date" name="fecha" value="${esc(v.fecha)}" required></label>
+    <label class="campo"><span>Hora</span><input type="time" name="hora" value="${esc(v.hora)}" required></label>
+    <label class="campo"><span>Duración (min)</span><input type="number" name="duracion" value="${esc(v.duracion || 60)}" min="5" step="5" required></label>
+    <label class="campo"><span>Estado</span><select name="estado">${estados.map(([k, t]) => `<option value="${k}" ${k === v.estado ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="campo ancho"><span>Lugar (vacío = dirección del paciente)</span><input name="lugar" value="${esc(v.lugar)}"></label>
+    <label class="campo ${cita ? 'ancho' : ''}"><span>Nota</span><input name="nota" value="${esc(v.nota)}"></label>
+    ${cita ? (nSig ? `<label class="campo ancho marca-linea"><input type="checkbox" name="siguientes"> Aplicar también a ${nSig === 1 ? 'la cita siguiente' : `las ${nSig} siguientes`} de esta serie</label>` : '')
+    : `<label class="campo"><span>Valor ($) · súbelo si la zona queda lejos</span><input type="number" name="valor" min="0" step="1" value="${esc(valorSesion())}"></label>
+    <fieldset class="campo ancho repetir"><span>Repetir (opcional)</span><div class="rep-fila"><div class="rep-dias">${DIAS_SEM.map(([n, t]) => `<label><input type="checkbox" name="dia" value="${n}"><i>${t}</i></label>`).join('')}</div>
+      <label class="rep-sem">durante <input type="number" name="semanas" value="1" min="1" max="20" step="1"> semana(s)</label></div><div class="rep-fechas"></div></fieldset>`}
+    </div><div class="aviso-cita" aria-live="polite"></div>`, (d, f) => {
+    const ch = avisar();
+    if (ch && listo !== ch) { listo = ch; boton.textContent = cita ? 'Guardar igual' : 'Agendar igual'; return false; }
+    if (cita) return guardarCita(d);
+    const fechas = f.semanas && fechasSerie().length > 1 ? [...f.querySelectorAll('[name=cuando]:checked')].map(x => x.value) : [d.fecha];
+    if (!fechas.length) { toast('Marca al menos una fecha'); return false; }
+    for (const k of ['dia', 'semanas', 'cuando']) delete d[k];
+    const serie = fechas.length > 1 ? { serie: uid() } : {};
+    for (const fecha of fechas) S.citas.push({ id: uid(), creado: nowISO(), ...d, fecha, ...serie, historial: [] });
+    agendaDia = fechas[0]; save(); render(); toast(fechas.length > 1 ? `${fechas.length} citas agendadas` : 'Cita agendada');
   });
+  const f = $('.modal'), boton = f.querySelector('.acciones .btn:not(.sec)'), aviso = f.querySelector('.aviso-cita');
+  boton.textContent = cita ? 'Guardar' : 'Agendar';
+  let listo = '', marcadas = {}, claveLista = '';
+  /* Desde la fecha elegida, los días marcados (más el de esa fecha) durante n semanas. */
+  function fechasSerie() {
+    if (cita || !f.fecha.value) return f.fecha.value ? [f.fecha.value] : [];
+    const n = Math.min(20, Math.max(1, Math.floor(+f.semanas.value) || 1)), propio = dObj(f.fecha.value).getDay();
+    const dias = new Set([propio, ...[...f.querySelectorAll('[name=dia]:checked')].map(x => +x.value)]);
+    return [...Array(n * 7)].map((_, i) => addDays(f.fecha.value, i)).filter(x => dias.has(dObj(x).getDay()));
+  }
+  const movidas = () => { const dif = Math.round((dObj(f.fecha.value) - dObj(v0.fecha)) / 864e5); return siguientes().map(c => ({ c, fecha: addDays(c.fecha, dif), hora: f.hora.value !== v0.hora ? f.hora.value : c.hora, dur: f.duracion.value !== String(v0.duracion || 60) ? f.duracion.value : c.duracion })); };
+  /* Muestra los avisos y devuelve el texto del choque ('' si no hay). */
+  function avisar() {
+    const hora = f.hora.value, dur = f.duracion.value, fecha = f.fecha.value; let choque = '', nota = '';
+    if (!fecha || !hora) { aviso.innerHTML = ''; return ''; }
+    const ocupa = !['cancelada', 'no_asistio'].includes(f.estado.value), serie = fechasSerie();
+    if (!cita) {
+      const propio = dObj(fecha).getDay(), caja = f.querySelector('.rep-fechas');
+      f.querySelectorAll('[name=dia]').forEach(x => x.parentElement.classList.toggle('fijo', +x.value === propio));
+      if (serie.length > 1) {
+        const clave = serie.join() + hora + dur;
+        if (clave !== claveLista) {
+          if (claveLista.slice(-(hora + dur).length) !== hora + dur) marcadas = Object.fromEntries(Object.entries(marcadas).filter(x => !x[1])); // lo que desmarcó a mano sigue desmarcado
+          claveLista = clave;
+          caja.innerHTML = serie.map(x => { const l = choques(x, hora, dur), op = !l.length && opSinDuracion(x, hora); return `<label class="${l.length ? 'topa' : op ? 'con-duda' : ''}"><input type="checkbox" name="cuando" value="${x}" ${(marcadas[x] ?? !l.length) ? 'checked' : ''}><span>${fDiaCorto(x)}${l.length ? `<small>choca con ${textoChoque(l)}</small>` : op ? `<small class="duda">${esc(op.nombre)} a las ${deMin(op.ini)}, sin duración anotada: revisa que alcances</small>` : ''}</span></label>`; }).join('');
+        }
+        const n = caja.querySelectorAll(':checked').length;
+        boton.textContent = n === 1 ? 'Agendar 1 cita' : `Agendar ${n} citas`;
+        aviso.innerHTML = caja.querySelector('.topa') ? '<p class="ojo">Las fechas que chocan vienen desmarcadas. Márcalas solo si quieres agendarlas igual.</p>' : '';
+        return '';
+      }
+      caja.innerHTML = ''; claveLista = '';
+    }
+    // a las siguientes no les llega "Asistió" ni "No asistió": siguen ocupando su hora, salvo que se cancelen
+    const todas = f.siguientes?.checked && f.estado.value !== 'cancelada' ? movidas() : [], omitir = cita ? [cita.id, ...todas.map(x => x.c.id)] : [];
+    const l = ocupa ? choques(fecha, hora, dur, omitir) : [];
+    if (l.length) choque = `A esa hora ya tienes: ${textoChoque(l)}.`;
+    const otras = todas.map(x => [x.fecha, choques(x.fecha, x.hora, x.dur, omitir)]).filter(x => x[1].length);
+    if (otras.length) choque += ` ${choque ? 'También chocan' : 'Chocan'}: ${otras.map(([x, c]) => `${fDiaCorto(x)} con ${textoChoque(c)}`).join('; ')}.`;
+    const serieNueva = [...(ocupa ? [{ fecha, hora, dur }] : []), ...todas].map(x => ({ d: x.fecha, i: aMin(x.hora), t: aMin(x.hora) + (+x.dur || 60) }));
+    const encima = [...new Set(serieNueva.filter((x, n) => serieNueva.some((z, m) => m !== n && z.d === x.d && z.i < x.t && z.t > x.i)).map(x => x.d))];
+    if (encima.length) choque += ` Citas de esta misma serie quedan encimadas: ${encima.map(fDiaCorto).join(', ')}.`;
+    const dudas = [...(ocupa && !l.length ? [{ fecha, hora }] : []), ...todas].map(x => [x.fecha, opSinDuracion(x.fecha, x.hora)]).filter(x => x[1]);
+    if (dudas.length) nota = `${dudas.map(([x, op]) => `El ${fDiaCorto(x)} tienes ${esc(op.nombre)} a las ${deMin(op.ini)}`).join('; ')}, sin duración anotada: revisa que alcances.`;
+    if (listo !== choque) { listo = ''; boton.textContent = cita ? 'Guardar' : 'Agendar'; }
+    if (cita && fecha !== v0.fecha && S.sesiones.some(x => x.citaId === cita.id && !x.anulada)) nota += `${nota ? ' ' : ''}La evolución ya escrita mantiene su fecha: corrígela en la ficha si corresponde.`;
+    if (cita && !nota && (fecha !== v0.fecha || hora !== v0.hora)) nota = 'Si ya la pasaste a Google Calendar, cámbiala también allá.';
+    aviso.innerHTML = (choque ? `<p class="choque">⚠ ${choque}</p>` : '') + (nota ? `<p class="ojo">${nota}</p>` : '');
+    return choque;
+  }
+  function guardarCita(d) {
+    const todas = d.siguientes ? movidas() : []; delete d.siguientes;
+    const aplicar = (id, n) => {
+      const c = S.citas.find(x => x.id === id); if (!c) return 0;
+      const antes = {}; for (const k in n) if (String(c[k] ?? '') !== String(n[k])) antes[k] = k === 'estado' ? ESTADOS[c.estado] : c[k] || '(vacío)';
+      if (!Object.keys(antes).length) return 0;
+      registrar(c, 'Cita', antes, antes.fecha || antes.hora ? 'cambio de hora' : 'corrección'); Object.assign(c, n);
+      if ((antes.fecha || antes.hora || antes.lugar) && c.recordado) c.recordado = '';
+      return 1;
+    };
+    let n = aplicar(cita.id, d);
+    // a las siguientes pasa solo lo que se cambió aquí, para no pisar ajustes propios de cada una
+    const resto = { ...d }; for (const k in resto) if (resto[k] === String(v0[k] ?? (k === 'duracion' ? 60 : ''))) delete resto[k];
+    if (['asistio', 'no_asistio'].includes(d.estado)) delete resto.estado;
+    for (const x of todas) n += aplicar(x.c.id, { ...resto, fecha: x.fecha });
+    if (!n) { toast('Sin cambios'); return; }
+    agendaDia = d.fecha; save(); render(); toast(n > 1 ? `${n} citas actualizadas` : 'Cita actualizada');
+  }
+  f.addEventListener('input', e => { if (e.target.name === 'cuando') marcadas[e.target.value] = e.target.checked; avisar(); });
+  avisar();
+}
+
+/* Semana con horas: cada bloque ocupa lo que dura; tocar un espacio libre agenda ahí. */
+function vistaSemana(dias, hoy) {
+  const porDia = dias.map(bloquesDia), todos = porDia.flat();
+  const ini = Math.floor(Math.min(aMin(HORARIO[0]), ...todos.map(b => b.ini)) / 60) * 60, fin = Math.ceil(Math.max(aMin(HORARIO[1]), ...todos.map(b => b.fin)) / 60) * 60;
+  const PX_HORA = innerWidth <= 760 ? 76 : 54; // más alto en el teléfono, para el dedo
+  const y = m => (m - ini) / 60 * PX_HORA, alto = y(fin), ahora = new Date().getHours() * 60 + new Date().getMinutes();
+  const horas = []; for (let m = ini; m <= fin; m += 60) horas.push(`<span style="top:${y(m)}px">${deMin(m)}</span>`);
+  const col = (d, k) => {
+    const finde = [0, 6].includes(dObj(d).getDay()), bl = porDia[k]; let h = '';
+    for (let m = ini; m < fin; m += 30) h += `<button class="hueco ${finde || m < aMin(HORARIO[0]) || m >= aMin(HORARIO[1]) ? 'fuera' : ''}" style="top:${y(m)}px;height:${PX_HORA / 2}px" data-act="hueco" data-d="${d}" data-h="${deMin(m)}" aria-label="Agendar ${fDiaCorto(d)} a las ${deMin(m)}"><i>+ ${deMin(m)}</i></button>`;
+    // los que se enciman se reparten el ancho de la columna
+    let grupo = [], tope = -1; const cerrar = () => { const n = Math.max(0, ...grupo.map(b => b.via)) + 1; grupo.forEach(b => { b.n = n; }); grupo = []; };
+    for (const b of bl) { if (b.ini >= tope) { cerrar(); tope = -1; } const usadas = grupo.filter(g => g.fin > b.ini).map(g => g.via); b.via = 0; while (usadas.includes(b.via)) b.via++; grupo.push(b); tope = Math.max(tope, b.fin); }
+    cerrar();
+    h += bl.map(b => {
+      const pos = `style="top:${y(b.ini) + 1}px;height:${Math.max(20, y(b.fin) - y(b.ini) - 2)}px;left:calc(${b.via / b.n * 100}% + 2px);width:calc(${100 / b.n}% - 4px)"`;
+      const tit = `${deMin(b.ini)}${b.sinDur ? ' (sin duración anotada)' : '–' + deMin(b.fin)} · ${b.nombre}`;
+      const [cls, act, txt] = b.tipo === 'cita' ? [`est-${b.c.estado}`, `data-act="editar-cita" data-id="${b.id}"`, nombreCorto(pac(b.c.pacienteId))]
+        : b.tipo === 'op' ? ['chip-op' + (b.sinDur ? ' sin-dur' : ''), `data-act="op-ir" data-k="${periodoDe(d).clave}"`, b.o.empresa] : ['chip-tut', `data-act="tut-ir" data-k="${mesDe(d)}"`, b.t.ramo];
+      return `<button class="chip-cita bloque ${cls}" ${pos} ${act} title="${esc(tit)}" aria-label="${esc(tit)}"><b>${deMin(b.ini)}</b> ${esc(txt)}</button>`;
+    }).join('');
+    if (d === hoy && ahora >= ini && ahora <= fin) h += `<div class="ahora" style="top:${y(ahora)}px"></div>`;
+    return `<div class="gs-col ${d === hoy ? 'hoy' : ''}" style="height:${alto}px">${h}</div>`;
+  };
+  const sinHora = d => [...S.operativos.filter(o => o.fecha === d && !o.anulado && o.estado !== 'cancelado' && !o.hora).map(o => `<button class="chip-cita chip-op" data-act="op-ir" data-k="${periodoDe(d).clave}">${esc(o.empresa)}</button>`),
+    ...S.tutorias.filter(t => t.fecha === d && !t.anulado && t.estado !== 'cancelada' && !t.hora).map(t => `<button class="chip-cita chip-tut" data-act="tut-ir" data-k="${mesDe(d)}">${esc(t.ramo)}</button>`)].join('');
+  const cancel = S.citas.filter(c => dias.includes(c.fecha) && c.estado === 'cancelada').length;
+  return `<div class="gs" data-clave="${dias[0]}/${agendaDia}"><div class="gs-in"><div class="gs-esq"></div>${dias.map(d => `<div class="gs-cab ${d === hoy ? 'hoy' : ''}" data-dia="${d}"><button class="cab-dia" data-act="ir-dia" data-d="${d}"><small>${dObj(d).toLocaleDateString('es-CL', { weekday: 'short' })}</small><b>${dObj(d).getDate()}</b></button>${sinHora(d)}</div>`).join('')}
+    <div class="gs-horas" style="height:${alto}px">${horas.join('')}</div>${dias.map(col).join('')}</div></div>
+  <p class="sub">Toca un espacio libre para agendar ahí, o una cita para editarla.${cancel ? ` ${plural(cancel, 'cita cancelada', 'citas canceladas')} esta semana: ${cancel === 1 ? 'no ocupa' : 'no ocupan'} hora, se ${cancel === 1 ? 've' : 'ven'} en la vista Día.` : ''}</p>`;
 }
 
 /* ---------- PACIENTES ---------- */
@@ -785,7 +941,7 @@ function tabHistorial(p) {
   S.escalas.filter(e => e.pacienteId === p.id && e.anulada).forEach(e => ev.push({ fecha: e.anulada.fecha, autor: e.anulada.autor, seccion: SCALES[e.tipo].corto + ' ' + fFecha(e.fecha), accion: 'anulación', antes: { motivo: e.anulada.motivo } }));
   ev.sort((a, b) => b.fecha.localeCompare(a.fecha));
   const OCULTAR = ['id', 'pacienteId', 'citaId', 'creado', 'autor', 'demo'];
-  const ETIQ = { evaPre: 'EVA al llegar', evaPost: 'EVA al salir', s: 'Subjetivo', o: 'Objetivo', a: 'Análisis', p: 'Plan', intervencion: 'Intervención', fecha: 'Fecha', hora: 'Hora', estado: 'Estado', texto: 'Texto', motivo: 'Motivo', plazo: 'Plazo (semanas)', tipo: 'Tipo' };
+  const ETIQ = { evaPre: 'EVA al llegar', evaPost: 'EVA al salir', s: 'Subjetivo', o: 'Objetivo', a: 'Análisis', p: 'Plan', intervencion: 'Intervención', fecha: 'Fecha', hora: 'Hora', estado: 'Estado', texto: 'Texto', motivo: 'Motivo', plazo: 'Plazo (semanas)', tipo: 'Tipo', duracion: 'Duración (min)', lugar: 'Lugar', nota: 'Nota' };
   Object.values(SECCIONES).forEach(sec => sec.campos.forEach(([k, l]) => { ETIQ[k] ||= l; }));
   const mostrar = o => Object.entries(o || {}).filter(([k, v]) => v !== '' && v != null && typeof v !== 'object' && !OCULTAR.includes(k)).map(([k, v]) => `<span><i>${esc(ETIQ[k] || k)}:</i> ${esc(String(v).slice(0, 160))}</span>`).join('');
   return `<div class="pila"><div class="card"><h3>Historial de cambios</h3><p class="sub">Nada se borra. Cada corrección o anulación queda aquí con fecha, autor y lo que decía antes.</p>
@@ -1241,6 +1397,8 @@ document.addEventListener('click', async e => {
   const acciones = {
     'bloquear': bloquear,
     'nueva-cita': () => dialogoCita(),
+    'editar-cita': () => { const c = S.citas.find(x => x.id === id); if (c) dialogoCita(null, c); },
+    'hueco': () => dialogoCita(null, null, { fecha: b.dataset.d, hora: b.dataset.h }),
     'cita-pac': () => { agendaDia = todayISO(); dialogoCita(id); },
     'vista': () => { agendaVista = b.dataset.v; render(); },
     'confirmo': () => { const c = S.citas.find(x => x.id === id); if (!c) return; registrar(c, 'Cita', { estado: ESTADOS[c.estado] }, 'cambio de estado'); c.estado = 'confirmada'; save(); render(); toast('Cita confirmada'); },
